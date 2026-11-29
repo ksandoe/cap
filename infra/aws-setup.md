@@ -84,6 +84,17 @@ creating the inline policy):
 
 > **First-time setup only.** The `update-function-configuration --environment` command below **replaces every environment variable on the function** with exactly the ones in the command. Run on a function that is already configured, it deletes everything left out (the Canvas launch settings, the learner secret, and others). To change a value on a live function, use the console (Configuration → Environment variables → Edit), or send the complete merged set. Redeploying code (§3b) never touches the variables. See `lambda.md`.
 
+**Seeding one module on an already-configured deployment** (adding or refreshing a module, such as `sim-sales-process` or the `lifecycle-test` module in `docs/lifecycle-test-activity.md`). It writes only that module's recipe and module-config row, and touches no other table. Use an AWS profile that may write to the `cap-*` DynamoDB tables. The default profile on Devin's machine (`scorely-deploy`) has no DynamoDB permissions and fails; the `cap-deploy` profile works there. Check what the `AWS_PROFILE` you use can do before relying on it.
+
+```bash
+cd packages/backend
+AWS_PROFILE=cap-deploy AWS_REGION=us-east-1 SEED_ONLY_MODULE=lifecycle-test \
+  npx tsx scripts/seed-demo.ts
+# prints "recipe <module> v1" (and "config <module>" if it has one), then "seed complete (module-only: <module>)"
+```
+
+A full seed (below) is for first-time setup. It does not write the `lifecycle-test` module.
+
 ```bash
 cd packages/backend
 DYNAMODB_TABLE_RECIPES=cap-recipes DYNAMODB_TABLE_SAP_POOL=cap-sap-pool \
