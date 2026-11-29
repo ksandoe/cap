@@ -16,13 +16,31 @@ A placeholder activity for testing the **structure** (the Canvas launch, the lan
 | **Complete reset** | Deletes the session, so the next click starts fresh | not started |
 
 3. The tab **closes itself**. If the browser refuses (it only lets a script close a tab it opened), the page says so and asks you to close it.
-4. Exception: if the **grade post fails**, the tab stays open and says so (a failed post is the thing being tested). The detail is in the function's CloudWatch log as `GRADE_POST_FAILED`.
+4. Exception: if the **grade post fails**, the tab stays open and shows why (see "When the grade post fails" below), because a failed post is the thing being tested.
 
 With `CANVAS_MODE=stub` the grade is only logged, and the page says so. With `CANVAS_MODE=live` it is sent.
 
+## When the grade post fails
+The page shows a red box with:
+- the **step** that failed (as named by the grade client, for example `token` or `post`; `request` or `unknown` means the client did not say),
+- the **HTTP status** Canvas answered with (or "no answer from Canvas"),
+- a short **message**, any network code, and the **start of Canvas's answer**,
+- how long the post took.
+
+Everything shown is **redacted** by the server: tokens, private keys, e-mail addresses and the path of any address are removed (the host stays, since it says where the post went), and long answers are cut. This text is returned **only** by the lifecycle test route. Real completion never returns it to a browser.
+
+The test session is **kept** after a failure, with its grade details held server-side, so you can **fix, deploy, and click "Post the grade again"** without launching from Canvas again. It posts the same score. On success the session ends as usual. **Complete reset** removes it. A relaunch from Canvas starts a fresh session and leaves the kept one to expire. (Real completion is different: it still deletes the session whatever the grade post does. The durable record that fixes that is task B3.)
+
+**For the grade client (task B4):** throw a `GradeError` that names the step, so this page can say which one failed. It is in `services/grade/gradeDiagnostics.ts`:
+```ts
+throw new GradeError('token', { status: res.status, body: res.data });
+throw new GradeError('lineitem-host', { message: 'The grade address is not on Canvas' });
+```
+An axios error thrown without wrapping still works: its status and body are read, with the step shown as `request`.
+
 ## What it will not do (each is tested)
 - **It never touches a real activity.** The buttons work only on a session of the module `lifecycle-test`. Any other session gets a 403 and is left alone, even when the token claims the test module but the stored session is a real one.
-- **It writes no research record and issues no badge.** Passing runs the real completion path (grade, session removal) but skips the de-identified evaluation record and the badge.
+- **It writes no research record and issues no badge.** Passing runs the real completion path (grade, then session removal on success) but skips the de-identified evaluation record and the badge. Post again does the same.
 - **It takes no SAP account** and has no parameters.
 - **Reset clears CAP's records only.** It does **not** clear Canvas's gradebook. A score already posted stays in Canvas until you clear it there.
 - **When off,** the module cannot be launched (the launch fails, and the log says `TEST_ACTIVITY_DISABLED`), the route answers 403 `TEST_ACTIVITY_DISABLED`, and the module is hidden from the developer launchpad's list.

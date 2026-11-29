@@ -3,6 +3,7 @@
  * Automatically attaches the session token from the Zustand store.
  */
 import { useSessionStore } from '../store/sessionStore';
+import type { GradeFailure } from '@cap/shared';
 
 // Dev: '/api' is proxied to localhost:3001 by Vite.
 // Deployed: the Lambda serves the SPA and the API from the same origin,
@@ -76,8 +77,10 @@ export const api = {
   },
   /** The lifecycle test activity (server needs TEST_ACTIVITY=on). Acts on the token's own session. */
   testActivity: {
-    act: (action: string) => request<{ ok: true; action: string; score?: number; gradePosted?: boolean; simulated?: boolean }>(
-      'POST', `/test-activity/${action}`),
+    act: (action: string) => request<{
+      ok: true; action: string; score?: number; gradePosted?: boolean; simulated?: boolean;
+      durationMs?: number; gradeError?: GradeFailure; canPostAgain?: boolean;
+    }>('POST', `/test-activity/${action}`),
   },
   recipe: {
     get:  (moduleId: string)   => request<any>('GET',  `/recipe/${moduleId}`),

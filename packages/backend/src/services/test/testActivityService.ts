@@ -1,5 +1,5 @@
 /**
- * testActivityService.ts — The four buttons of the lifecycle test activity
+ * testActivityService.ts — The buttons of the lifecycle test activity
  * (docs/lifecycle-test-activity.md).
  *
  * The test activity stands in for the real one so the launch, the landing page, the new tab
@@ -11,8 +11,14 @@
  *   - Passing and failing run the real completion tail (grade post, session removal) but write
  *     NO research record and issue NO badge.
  *   - Reset removes CAP's session only. It does not touch Canvas's gradebook.
+ *
+ * Diagnostics: when the grade post fails, the answer carries a redacted description of why
+ * (which step, Canvas's HTTP status, the start of its answer), and the session is kept so the
+ * same score can be posted again ("repost") after a fix, with no new launch. A successful post
+ * ends the session as before. The kept session lives until Reset, a relaunch (which starts a
+ * fresh one) or its normal expiry.
  */
-import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID, type TestActivityAction } from '@cap/shared';
+import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID, type GradeFailure, type TestActivityAction } from '@cap/shared';
 import { sessionDb }     from '../../db/sessionDb';
 import { logger }        from '../eventLogger';
 import { finishSession } from '../orchestrator/orchestratorService';
@@ -25,26 +31,44 @@ export class TestActivityError extends Error {
 export interface TestActionResult {
   ok: true;
   action: TestActivityAction;
-  /** pass and fail only: the score that was sent (1.0 or 0.0). */
+  /** pass, fail and repost only: the score that was sent (1.0 or 0.0). */
   score?: number;
-  /** pass and fail only: whether the grade post succeeded. Detail is in the log. */
+  /** pass, fail and repost only: whether the grade post succeeded. */
   gradePosted?: boolean;
-  /** pass and fail only: true when CANVAS_MODE=stub, so the grade was only logged, not sent. */
+  /** pass, fail and repost only: true when CANVAS_MODE=stub, so the grade was only logged. */
   simulated?: boolean;
+  /** pass, fail and repost only: how long the grade post took, in milliseconds. */
+  durationMs?: number;
+  /** A failed post only: why, redacted. */
+  gradeError?: GradeFailure;
+  /** A failed post only: the session was kept, so "repost" will try again. */
+  canPostAgain?: boolean;
 }
 
 const now = () => new Date().toISOString();
+
+const NOT_TEST = () => new TestActivityError(403, 'NOT_TEST_ACTIVITY', 'These buttons work only on the lifecycle test activity.');
+
+async function postGrade(session: any, passed: boolean, action: TestActivityAction): Promise<TestActionResult> {
+  const started = Date.now();
+  // The real completion tail, minus research and badge, keeping the session if the post fails.
+  const { score, gradePosted, gradeError } =
+    await finishSession(session, passed, { badge: false, keepOnGradeFailure: true });
+  return {
+    ok: true, action, score, gradePosted, simulated: CANVAS_MODE === 'stub',
+    durationMs: Date.now() - started,
+    ...(gradeError ? { gradeError, canPostAgain: true } : {}),
+  };
+}
 
 export async function performTestAction(
   token: { sessionId: string; moduleId: string }, action: TestActivityAction,
 ): Promise<TestActionResult> {
   // The token is signed, so its module is trustworthy even when the session is gone.
-  if (token.moduleId !== TEST_LIFECYCLE_MODULE_ID)
-    throw new TestActivityError(403, 'NOT_TEST_ACTIVITY', 'These buttons work only on the lifecycle test activity.');
+  if (token.moduleId !== TEST_LIFECYCLE_MODULE_ID) throw NOT_TEST();
 
   const session = await sessionDb.getSession(token.sessionId) as any;
-  if (session && session.moduleId !== TEST_LIFECYCLE_MODULE_ID)
-    throw new TestActivityError(403, 'NOT_TEST_ACTIVITY', 'These buttons work only on the lifecycle test activity.');
+  if (session && session.moduleId !== TEST_LIFECYCLE_MODULE_ID) throw NOT_TEST();
 
   logger.info(EVENTS.TEST_ACTIVITY_ACTION, { sessionId: token.sessionId, action });
 
@@ -52,6 +76,14 @@ export async function performTestAction(
     // Nothing to remove is fine: the session may already be finished.
     if (session) await sessionDb.deleteSession(session.sessionId);
     return { ok: true, action };
+  }
+
+  if (action === 'repost') {
+    // Only a session whose last grade post failed is kept (completed, with its score noted).
+    if (!session || session.state !== 'COMPLETED' || typeof session.testLastScore !== 'number')
+      throw new TestActivityError(409, 'NOTHING_TO_REPOST',
+        'There is no failed grade post to repeat. Post again is offered only after a failed post.');
+    return postGrade(session, session.testLastScore === 1, action);
   }
 
   if (!session || session.state === 'COMPLETED')
@@ -66,10 +98,11 @@ export async function performTestAction(
     return { ok: true, action };
   }
 
-  // pass | fail: the real completion tail, minus research and badge.
-  const passed = action === 'pass';
+  // pass | fail
   // (No ASSESSMENT_COMPLETE event: that one feeds the research analytics, and a test is not an attempt.)
-  await sessionDb.updateSession(session.sessionId, { state: 'COMPLETED', completedAt: now() });
-  const { score, gradePosted } = await finishSession(session, passed, { badge: false });
-  return { ok: true, action, score, gradePosted, simulated: CANVAS_MODE === 'stub' };
+  const passed = action === 'pass';
+  await sessionDb.updateSession(session.sessionId, {
+    state: 'COMPLETED', completedAt: now(), testLastScore: passed ? 1 : 0,
+  });
+  return postGrade(session, passed, action);
 }

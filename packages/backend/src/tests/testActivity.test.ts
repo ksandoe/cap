@@ -9,7 +9,10 @@
  *   3. The test module takes no SAP pool account and has no parameters.
  *   4. Pass / fail post a grade of 1.0 / 0.0 through the real completion path, remove the
  *      session, and write NO research record and issue NO badge.
- *   5. A failed grade post is reported (gradePosted: false), not hidden, and the session still ends.
+ *   5. A failed grade post is reported with a redacted reason (step, HTTP status, the start of
+ *      Canvas's answer: no token, key, e-mail address or address path), the test session is KEPT,
+ *      and "repost" posts the same score again, ending the session on success. Real completion
+ *      is unchanged: it still deletes the session whatever the grade post does.
  *   6. In progress shows as "in_progress" on the landing page; reset removes the session so the
  *      next launch is fresh; reset twice is fine.
  *   7. The action acts on the token's own session. No token is a 401; an unknown action a 400.
@@ -21,6 +24,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { Server } from 'http';
+import { GradeError } from '../services/grade/gradeDiagnostics';
 
 const grade = vi.hoisted(() => ({ post: vi.fn(async (_s: any, _score: number) => {}) }));
 const badge = vi.hoisted(() => ({ issue: vi.fn(async (_s: any) => {}) }));
@@ -44,6 +48,7 @@ let api: {
   issueSessionToken: (p: any) => Promise<string>;
   sessionDb: typeof import('../db/sessionDb')['sessionDb'];
   evalDb: typeof import('../db/evalDb')['evalDb'];
+  finishSession: typeof import('../services/orchestrator/orchestratorService')['finishSession'];
 };
 
 beforeAll(async () => {
@@ -54,7 +59,10 @@ beforeAll(async () => {
   const { issueSessionToken } = await import('../services/identity/sessionToken');
   const orchestrator       = await import('../services/orchestrator/orchestratorService');
   seedLocalStore();
-  api = { createSession: orchestrator.createSession as any, issueSessionToken, sessionDb, evalDb };
+  api = {
+    createSession: orchestrator.createSession as any, issueSessionToken, sessionDb, evalDb,
+    finishSession: orchestrator.finishSession,
+  };
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
@@ -100,7 +108,7 @@ describe('the switch', () => {
   it('refuses every action when it is off, even with a valid token', async () => {
     const real = await launch(REAL_MODULE);                     // any valid token will do
     delete process.env.TEST_ACTIVITY;
-    for (const action of ['pass', 'fail', 'in-progress', 'reset']) {
+    for (const action of ['pass', 'fail', 'in-progress', 'reset', 'repost']) {
       const r = await act(action, real.token);
       expect(r.status, action).toBe(403);
       expect(r.body.error.code).toBe('TEST_ACTIVITY_DISABLED');
@@ -143,7 +151,7 @@ describe('launching the test module', () => {
 describe('only the test module', () => {
   it('a real activity\'s session gets 403 and is left untouched, for every action', async () => {
     const real = await launch(REAL_MODULE);
-    for (const action of ['pass', 'fail', 'in-progress', 'reset']) {
+    for (const action of ['pass', 'fail', 'in-progress', 'reset', 'repost']) {
       const r = await act(action, real.token);
       expect(r.status, action).toBe(403);
       expect(r.body.error.code).toBe('NOT_TEST_ACTIVITY');
@@ -162,7 +170,7 @@ describe('only the test module', () => {
       sessionId: real.id, tempUserId: stored.tempUserId, moduleId: TEST_MODULE,
       currentPhase: 1, canvasUuid: stored.canvasUuid,
     });
-    for (const action of ['pass', 'reset']) {
+    for (const action of ['pass', 'reset', 'repost']) {
       const r = await act(action, forged);
       expect(r.status, action).toBe(403);
     }
@@ -201,14 +209,13 @@ describe('the four actions', () => {
     save.mockRestore();
   });
 
-  it('reports a failed grade post instead of hiding it, and the session still ends', async () => {
+  it('reports a failed grade post instead of hiding it', async () => {
     grade.post.mockRejectedValue(new Error('canvas said no'));
     const t = await launch(TEST_MODULE);
     const r = await act('pass', t.token);
     expect(r.status).toBe(200);
     expect(r.body.gradePosted).toBe(false);
-    expect(JSON.stringify(r.body)).not.toContain('canvas said no');   // the detail stays in the log
-    expect(await api.sessionDb.getSession(t.id)).toBeFalsy();
+    expect(r.body.gradeError.message).toContain('canvas said no');
   });
 
   it('in-progress makes the landing page say in progress and keeps the session', async () => {
@@ -272,5 +279,126 @@ describe('the route', () => {
     expect(listModules().map(m => m.moduleId)).toContain(TEST_MODULE);
     delete process.env.TEST_ACTIVITY;
     expect(listModules().map(m => m.moduleId)).not.toContain(TEST_MODULE);
+  });
+});
+
+describe('grade failure diagnostics', () => {
+  const canvas401 = () => Object.assign(new Error('Request failed with status code 401'), {
+    isAxiosError: true,
+    response: { status: 401, data: { errors: [{ message: 'Invalid access token' }] } },
+  });
+
+  it('shows the HTTP status and Canvas\'s answer, and keeps the session', async () => {
+    grade.post.mockRejectedValue(canvas401());
+    const t = await launch(TEST_MODULE);
+    const r = await act('pass', t.token);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, action: 'pass', score: 1, gradePosted: false, canPostAgain: true });
+    expect(r.body.gradeError).toMatchObject({ step: 'request', status: 401 });
+    expect(r.body.gradeError.body).toContain('Invalid access token');
+    expect(typeof r.body.durationMs).toBe('number');
+    const kept = await api.sessionDb.getSession(t.id) as any;
+    expect(kept.state).toBe('COMPLETED');
+    expect(kept.testLastScore).toBe(1);
+    expect(await landing(t.token)).toBe('ended');
+  });
+
+  it('names the step when the grade client throws a GradeError', async () => {
+    grade.post.mockRejectedValue(new GradeError('token', { status: 400, body: { error: 'invalid_client' } }));
+    const t = await launch(TEST_MODULE);
+    const r = await act('pass', t.token);
+    expect(r.body.gradeError).toMatchObject({ step: 'token', status: 400 });
+    expect(r.body.gradeError.body).toContain('invalid_client');
+  });
+
+  it('removes secrets, e-mail addresses and address paths, and cuts long answers', async () => {
+    // Built at run time from obvious dummy parts, so no token- or key-shaped text is written in
+    // the source (secret scanners flag it, even when it is made up).
+    const b64 = (v: unknown) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
+    const jwt = [b64({ alg: 'RS256' }), b64({ sub: 'dummy' }), b64('dummy-signature-not-real')].join('.');
+    const keyBody = 'DUMMY-KEY-BODY-NOT-REAL';
+    const pem = ['-----BEGIN', 'PRIVATE KEY-----'].join(' ') + `\n${keyBody}\n` + ['-----END', 'PRIVATE KEY-----'].join(' ');
+    const err = Object.assign(
+      new Error('Failed for student@example.edu at https://canvas.example.test/api/lti/courses/1234/line_items/99 with Bearer abc123token'), {
+        isAxiosError: true,
+        response: { status: 403, data:
+          `<html>${jwt} ${pem} client_assertion=${jwt} access_token: "tok123" ${'A'.repeat(80)} admin@x.org ${'word '.repeat(400)}</html>` },
+      });
+    grade.post.mockRejectedValue(err);
+    const t = await launch(TEST_MODULE);
+    const r = await act('pass', t.token);
+    const shown = JSON.stringify(r.body.gradeError);
+    expect(jwt.startsWith('eyJ')).toBe(true);                  // the dummy really is token-shaped
+    for (const secret of [jwt, keyBody, 'student@example.edu', 'admin@x.org',
+                          '/api/lti/courses/1234', 'abc123token', 'tok123', 'A'.repeat(40)])
+      expect(shown, secret).not.toContain(secret);
+    expect(shown).toContain('canvas.example.test');            // where it went is useful and not secret
+    expect(r.body.gradeError.body.length).toBeLessThanOrEqual(601);
+    expect(r.body.gradeError.message.length).toBeLessThanOrEqual(241);
+  });
+
+  it('post again sends the same score once more, and a success ends the session', async () => {
+    const save = vi.spyOn(api.evalDb, 'saveAttempt');
+    grade.post.mockRejectedValueOnce(canvas401());
+    const t = await launch(TEST_MODULE);
+    expect((await act('fail', t.token)).body.gradePosted).toBe(false);
+    const r = await act('repost', t.token);                    // the mock now resolves again
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, action: 'repost', score: 0, gradePosted: true });
+    expect(r.body.gradeError).toBeUndefined();
+    expect(grade.post).toHaveBeenCalledTimes(2);
+    expect(grade.post.mock.calls.map(c => c[1])).toEqual([0, 0]);
+    expect(grade.post.mock.calls[1][0].sessionId).toBe(t.id);
+    expect(await api.sessionDb.getSession(t.id)).toBeFalsy();
+    expect(save).not.toHaveBeenCalled();
+    expect(badge.issue).not.toHaveBeenCalled();
+    save.mockRestore();
+  });
+
+  it('post again that fails again keeps the session, and Reset removes it', async () => {
+    grade.post.mockRejectedValue(canvas401());
+    const t = await launch(TEST_MODULE);
+    await act('pass', t.token);
+    const r = await act('repost', t.token);
+    expect(r.body).toMatchObject({ gradePosted: false, canPostAgain: true, score: 1 });
+    expect(await api.sessionDb.getSession(t.id)).toBeTruthy();
+    expect((await act('reset', t.token)).status).toBe(200);
+    expect(await api.sessionDb.getSession(t.id)).toBeFalsy();
+  });
+
+  it('post again is refused when there is no failed post to repeat', async () => {
+    const t = await launch(TEST_MODULE);
+    for (const step of ['fresh', 'in progress', 'passed']) {
+      if (step === 'in progress') await act('in-progress', t.token);
+      if (step === 'passed') await act('pass', t.token);          // succeeds, so the session is gone
+      const r = await act('repost', t.token);
+      expect(r.status, step).toBe(409);
+      expect(r.body.error.code).toBe('NOTHING_TO_REPOST');
+    }
+    expect(grade.post).toHaveBeenCalledTimes(1);                  // only the one pass
+  });
+
+  it('a kept session cannot be passed again, and a relaunch starts a fresh one', async () => {
+    grade.post.mockRejectedValue(canvas401());
+    const t = await launch(TEST_MODULE, 'ta-kept');
+    await act('pass', t.token);
+    const again = await act('pass', t.token);
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('SESSION_ENDED');
+    const fresh = await launch(TEST_MODULE, 'ta-kept');
+    expect(fresh.id).not.toBe(t.id);
+    expect(await landing(fresh.token)).toBe('not_started');
+    await act('reset', t.token);
+  });
+
+  it('real completion still deletes the session when the grade post fails, and still issues the badge', async () => {
+    const real = await launch(REAL_MODULE);
+    const stored = await api.sessionDb.getSession(real.id) as any;
+    grade.post.mockRejectedValue(canvas401());
+    const out = await api.finishSession(stored, true);
+    expect(out).toMatchObject({ score: 1, gradePosted: false });
+    expect(out.gradeError?.status).toBe(401);
+    expect(await api.sessionDb.getSession(real.id)).toBeFalsy();
+    expect(badge.issue).toHaveBeenCalledTimes(1);
   });
 });

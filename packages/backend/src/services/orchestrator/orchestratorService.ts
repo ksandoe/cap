@@ -38,7 +38,8 @@ import { logger }             from '../eventLogger';
 import {
   getOrCreateSimInstance, resolveActivity, toRecipeParameters, verifySimActivity,
 } from '../sim/simService';
-import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
+import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID, type GradeFailure } from '@cap/shared';
+import { describeGradeFailure } from '../grade/gradeDiagnostics';
 import { isTestActivityEnabled } from '../../config/testActivity';
 
 const SESSION_TTL_HOURS   = parseInt(process.env.SESSION_TTL_HOURS ?? '8', 10);
@@ -430,11 +431,17 @@ export async function completeSession(req: Request, res: Response): Promise<void
  *
  * Completion is all-or-nothing points in Canvas (docs/decisions/2026-10-canvas-lti-atec.md):
  * 1.0 or 0.0, no partial credit. `gradePosted` says whether the grade post succeeded, so a
- * caller can report it; the detail stays in the log, never in a response.
+ * caller can report it. `gradeError` is a redacted description of a failure (step, HTTP status,
+ * the start of Canvas's answer): only the lifecycle test route returns it, and real completion
+ * ignores it, so a student never sees it.
+ *
+ * `keepOnGradeFailure` (the lifecycle test activity only) leaves the session in place when the
+ * grade post fails, so the post can be repeated without a new launch. Real completion still
+ * deletes the session whatever happens; the durable record that fixes that is task B3.
  */
 export async function finishSession(
-  session: any, badgeAwarded: boolean, opts: { badge?: boolean } = {},
-): Promise<{ score: number; gradePosted: boolean }> {
+  session: any, badgeAwarded: boolean, opts: { badge?: boolean; keepOnGradeFailure?: boolean } = {},
+): Promise<{ score: number; gradePosted: boolean; gradeError?: GradeFailure }> {
   const score = badgeAwarded ? 1.0 : 0.0;
   const issuingBadge = badgeAwarded && (opts.badge ?? true);
 
@@ -443,6 +450,10 @@ export async function finishSession(
     postGradeToCanvas(session, score),
     issuingBadge ? issueBadge(session) : Promise.resolve(),
   ]);
+  const gradeError = grade.status === 'rejected' ? describeGradeFailure(grade.reason) : undefined;
+
+  // A test session whose post failed stays, so the post can be repeated.
+  if (gradeError && opts.keepOnGradeFailure) return { score, gradePosted: false, gradeError };
 
   // Release SAP account back to pool (reset is a stub until real SAP lands)
   if (session.sapUsername) {
@@ -453,7 +464,7 @@ export async function finishSession(
   // Destroy session record (FERPA — no persistent student data)
   await sessionDb.deleteSession(session.sessionId);
   logger.info(EVENTS.SESSION_COMPLETED, { sessionId: session.sessionId, score, badgeAwarded: issuingBadge });
-  return { score, gradePosted: grade.status === 'fulfilled' };
+  return { score, gradePosted: !gradeError, ...(gradeError ? { gradeError } : {}) };
 }
 
 export async function createRetry(req: Request, res: Response): Promise<void> {
