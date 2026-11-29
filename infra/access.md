@@ -88,7 +88,7 @@ What this is and is not:
 ## Creating a developer's sign-in
 An IAM user of their own, with MFA, so that every action is logged under their name and Kent never holds their password or access key. (If the account uses IAM Identity Center, use that instead and skip the access key steps.)
 1. IAM, Users, Create user, for example `aliyah-cap-dev`. Tick "Provide user access to the AWS Management Console", "I want to create an IAM user", an auto-generated password, and **"User must create a new password at next sign-in"**. Attach **no** managed policies.
-2. Add four inline policies to the user: the secret-read policy and the log-read policy above, the deploy policy in the section above, and this one, which lets the person manage **only their own** password, access key and MFA setup (replace `<ACCOUNT_ID>`). It follows AWS's own "manage your own credentials" pattern; if the console's MFA setup page reports a missing permission, read the error and add exactly that action, nothing broader:
+2. Add four inline policies to the user: the secret-read policy and the log-read policy above, the deploy policy in the section above, and this one, which lets the person manage **only their own** password, access key and MFA setup (replace `<ACCOUNT_ID>`). AWS lets a user's inline policies total only **2,048 characters** (whitespace not counted); these four use about 1,660, so there is little room. If more is needed, attach customer-managed policies instead. It follows AWS's own "manage your own credentials" pattern; if the console's MFA setup page reports a missing permission, read the error and add exactly that action, nothing broader:
 ```json
 {
   "Version": "2012-10-17",
