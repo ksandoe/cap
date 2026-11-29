@@ -38,7 +38,8 @@ import { logger }             from '../eventLogger';
 import {
   getOrCreateSimInstance, resolveActivity, toRecipeParameters, verifySimActivity,
 } from '../sim/simService';
-import { EVENTS, PHASES }     from '@cap/shared';
+import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
+import { isTestActivityEnabled } from '../../config/testActivity';
 
 const SESSION_TTL_HOURS   = parseInt(process.env.SESSION_TTL_HOURS ?? '8', 10);
 const SAVED_TTL_DAYS      = parseInt(process.env.SAVED_TTL_DAYS ?? '7', 10);
@@ -64,6 +65,12 @@ export async function createSession(ltiContext: {
   agsEndpoint: string; lisResultSourcedId: string; moduleId: string;
   ltiSub?: string;
 }, opts: { sessionKey?: string } = {}): Promise<{ sessionToken: string; redirectPhase: number; sessionKey: string }> {
+
+  // The lifecycle test module exists only where TEST_ACTIVITY=on. Refused first, so even an
+  // old test session cannot be resumed on a server that has it off.
+  const isTestModule = ltiContext.moduleId === TEST_LIFECYCLE_MODULE_ID;
+  if (isTestModule && !isTestActivityEnabled())
+    throw new Error('TEST_ACTIVITY_DISABLED: the lifecycle test activity was launched but TEST_ACTIVITY is not "on" on this server');
 
   // Resume path 1 — opaque session key. In production this is the value
   // CAP writes to the Canvas grade column (invisible to the student) via
@@ -123,11 +130,16 @@ export async function createSession(ltiContext: {
   // param row (§4, B4 — keep this branch small; LTI work shares the file).
   const sessionId  = uuidv4();
   const tempUserId = generateTempUserId();
-  const { kind: activityKind, definition } = await resolveActivity(ltiContext.moduleId);
+  // The test module takes no SAP account and has no parameters: it is a placeholder.
+  const { kind: activityKind, definition } = isTestModule
+    ? { kind: 'test' as const, definition: undefined }
+    : await resolveActivity(ltiContext.moduleId);
 
   let sapUsername: string | undefined;
   let parameters:  Record<string, string>;
-  if (activityKind === 'sim') {
+  if (isTestModule) {
+    parameters = {};
+  } else if (activityKind === 'sim') {
     if (!definition) throw new Error('SIM_NOT_CONFIGURED');
     const instance = await getOrCreateSimInstance(
       { learnerKey: ltiContext.canvasUuid, activityId: ltiContext.moduleId }, definition);
@@ -405,27 +417,43 @@ export async function completeSession(req: Request, res: Response): Promise<void
     completedAt:   now(),
   }).catch(err => logger.error('EVAL_RECORD_FAILED', { sessionId: id, error: String(err) }));
 
-  // Post-completion workflow (parallel where possible)
-  // Completion is all-or-nothing points in Canvas
-  // (docs/decisions/2026-10-canvas-lti-atec.md) — no partial credit.
-  const score = badgeAwarded ? 1.0 : 0.0;
+  await finishSession(session, badgeAwarded);
 
-  await Promise.allSettled([
+  res.json({ ok: true });
+}
+
+/**
+ * The shared tail of every completion: post the grade, issue the badge, release the SAP
+ * account, destroy the session. completeSession calls it after recording the research
+ * attempt; the lifecycle test activity calls it WITHOUT one and with no badge (a test must
+ * not write research data or issue credentials). The caller marks the session COMPLETED first.
+ *
+ * Completion is all-or-nothing points in Canvas (docs/decisions/2026-10-canvas-lti-atec.md):
+ * 1.0 or 0.0, no partial credit. `gradePosted` says whether the grade post succeeded, so a
+ * caller can report it; the detail stays in the log, never in a response.
+ */
+export async function finishSession(
+  session: any, badgeAwarded: boolean, opts: { badge?: boolean } = {},
+): Promise<{ score: number; gradePosted: boolean }> {
+  const score = badgeAwarded ? 1.0 : 0.0;
+  const issuingBadge = badgeAwarded && (opts.badge ?? true);
+
+  // Post-completion workflow (parallel where possible)
+  const [grade] = await Promise.allSettled([
     postGradeToCanvas(session, score),
-    badgeAwarded ? issueBadge(session) : Promise.resolve(),
+    issuingBadge ? issueBadge(session) : Promise.resolve(),
   ]);
 
   // Release SAP account back to pool (reset is a stub until real SAP lands)
   if (session.sapUsername) {
     await releaseSapAccount(session.sapUsername);
-    logger.info(EVENTS.SAP_USER_RELEASED, { sessionId: id, sapUsername: session.sapUsername });
+    logger.info(EVENTS.SAP_USER_RELEASED, { sessionId: session.sessionId, sapUsername: session.sapUsername });
   }
 
   // Destroy session record (FERPA — no persistent student data)
-  await sessionDb.deleteSession(id);
-  logger.info(EVENTS.SESSION_COMPLETED, { sessionId: id, score, badgeAwarded });
-
-  res.json({ ok: true });
+  await sessionDb.deleteSession(session.sessionId);
+  logger.info(EVENTS.SESSION_COMPLETED, { sessionId: session.sessionId, score, badgeAwarded: issuingBadge });
+  return { score, gradePosted: grade.status === 'fulfilled' };
 }
 
 export async function createRetry(req: Request, res: Response): Promise<void> {

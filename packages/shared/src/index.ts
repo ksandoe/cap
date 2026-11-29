@@ -7,3 +7,4 @@ export * from './constants/events';
 export * from './constants/phases';
 export * from './constants/assessment';
 export * from './constants/app';
+export * from './constants/testActivity';

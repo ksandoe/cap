@@ -17,6 +17,7 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { demoSeedData } from '../src/db/localStore';
+import { TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import fs   from 'fs';
 import path from 'path';
 
@@ -42,13 +43,17 @@ async function main() {
   const only = process.env.SEED_ONLY_MODULE;
   const { recipes, sapPool, params, moduleConfigs } = demoSeedData();
 
+  // The lifecycle test module is written only when asked for by name (docs/lifecycle-test-activity.md),
+  // so a full seed never adds a stray module to the admin app.
+  const wanted = (moduleId: string) => (only ? moduleId === only : moduleId !== TEST_LIFECYCLE_MODULE_ID);
+
   for (const r of recipes) {
-    if (only && r.moduleId !== only) continue;
+    if (!wanted(r.moduleId)) continue;
     await ddb.send(new PutCommand({ TableName: RECIPES, Item: r }));
     console.log(`recipe  ${r.moduleId} v${r.version}`);
   }
   for (const c of moduleConfigs) {
-    if (only && c.moduleId !== only) continue;
+    if (!wanted(c.moduleId)) continue;
     await ddb.send(new PutCommand({ TableName: MODULE_CONFIG, Item: c }));
     console.log(`config  ${c.moduleId}`);
   }

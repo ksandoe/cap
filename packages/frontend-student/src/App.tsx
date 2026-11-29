@@ -5,6 +5,7 @@
  * /landing — the page inside a Canvas assignment frame: status and a button that
  *            opens the activity in a new tab (passes straight on when not framed)
  * /wizard  — four-phase wizard (protected, requires session token)
+ * /test-activity — placeholder for the lifecycle test activity (server TEST_ACTIVITY=on)
  * /exit    — where leaving the activity ends up (saved, finished, session ended)
  * /        — fallback / error state
  */
@@ -15,6 +16,7 @@ import { ErrorPage }     from './pages/ErrorPage';
 import { DevLaunchPage } from './pages/DevLaunchPage';
 import { ExitPage }      from './pages/ExitPage';
 import { LandingPage }   from './pages/LandingPage';
+import { TestActivityPage } from './pages/TestActivityPage';
 
 export default function App() {
   return (
@@ -23,6 +25,7 @@ export default function App() {
       <Route path="/launch" element={<LaunchPage />} />
       <Route path="/landing" element={<LandingPage />} />
       <Route path="/wizard" element={<WizardPage />} />
+      <Route path="/test-activity" element={<TestActivityPage />} />
       <Route path="/exit"   element={<ExitPage />} />
       <Route path="/error"  element={<ErrorPage />} />
       <Route path="*"       element={<Navigate to="/error" />} />

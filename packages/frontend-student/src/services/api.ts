@@ -74,6 +74,11 @@ export const api = {
     turn:             (messages: any[])      => request<{ response: string }>('POST', '/assessment/turn', { messages }),
     evaluate:         (transcript: any[])    => request<{ evaluation: any }>('POST', '/assessment/evaluate', { transcript }),
   },
+  /** The lifecycle test activity (server needs TEST_ACTIVITY=on). Acts on the token's own session. */
+  testActivity: {
+    act: (action: string) => request<{ ok: true; action: string; score?: number; gradePosted?: boolean; simulated?: boolean }>(
+      'POST', `/test-activity/${action}`),
+  },
   recipe: {
     get:  (moduleId: string)   => request<any>('GET',  `/recipe/${moduleId}`),
     save: (recipe: any)        => request<any>('POST', '/recipe', recipe),

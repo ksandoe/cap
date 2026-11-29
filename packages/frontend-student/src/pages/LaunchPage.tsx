@@ -18,6 +18,7 @@ import { useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSessionStore } from '../store/sessionStore';
 import { decodeSessionToken } from '../services/api';
+import { TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 
 export function LaunchPage() {
   const [params]     = useSearchParams();
@@ -48,7 +49,8 @@ export function LaunchPage() {
         instructorPreview: params.get('instructor') === '1',
         persona:      persona ?? undefined,
       });
-      navigate('/wizard', { replace: true });
+      // The lifecycle test activity has a placeholder page instead of the wizard.
+      navigate(claims.moduleId === TEST_LIFECYCLE_MODULE_ID ? '/test-activity' : '/wizard', { replace: true });
     } catch {
       navigate('/error?code=INVALID_TOKEN');
     }
