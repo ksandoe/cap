@@ -11,7 +11,8 @@ import fs   from 'fs';
 import os   from 'os';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
-import { Recipe, CheckinResponse, RecipeDraft } from '@cap/shared';
+import { Recipe, CheckinResponse, RecipeDraft, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
+import { isTestActivityEnabled } from '../config/testActivity';
 import { SIM_STATE_TTL_DAYS } from '../config/env';
 import type { ModuleConfig } from './moduleConfigDb';
 
@@ -603,12 +604,38 @@ function seedSimModuleConfig(): void {
   });
 }
 
+// The lifecycle test activity's recipe (docs/lifecycle-test-activity.md): only a title for the
+// landing page. No steps, no questions. It is launchable only where TEST_ACTIVITY=on, hidden from
+// the launchpad's module list otherwise, and left out of a full seed of the deployed tables
+// (scripts/seed-demo.ts writes it only when asked for it by name).
+function seedLifecycleTestRecipe(): void {
+  const recipes = table('cap-recipes');
+  if (recipes.some(r => r.moduleId === TEST_LIFECYCLE_MODULE_ID)) return;
+  const now = new Date().toISOString();
+  recipes.push({
+    recipeId:          uuidv4(),
+    version:           1,
+    moduleId:          TEST_LIFECYCLE_MODULE_ID,
+    moduleTitle:       'Lifecycle test activity',
+    moduleDescription: 'A placeholder for testing the Canvas launch, the landing page and grade return. Not a real activity.',
+    learningOutcomes:  [],
+    keyConcepts:       [],
+    steps:             [],
+    probingRules:      [],
+    vagueAnswerTriggers: [],
+    isActive:  true,
+    createdAt: now,
+    updatedAt: now,
+  } as Recipe);
+}
+
 export function seedLocalStore(): void {
   seedSapPool();
   seedParams();
   seedRecipe();
   seedSimRecipe();
   seedSimModuleConfig();
+  seedLifecycleTestRecipe();
   seedAdminUsers();
   save();
 }
@@ -623,6 +650,7 @@ export function findAdminUser(email: string) {
 export function listModules(): { moduleId: string; moduleTitle: string }[] {
   const seen = new Map<string, string>();
   for (const r of table('cap-recipes')) {
+    if (r.moduleId === TEST_LIFECYCLE_MODULE_ID && !isTestActivityEnabled()) continue;
     if (r.isActive && !seen.has(r.moduleId)) seen.set(r.moduleId, r.moduleTitle);
   }
   return [...seen.entries()].map(([moduleId, moduleTitle]) => ({ moduleId, moduleTitle }));

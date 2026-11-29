@@ -1,0 +1,50 @@
+# The lifecycle test activity
+
+A placeholder activity for testing the **structure** (the Canvas launch, the landing page in the frame, the new tab, and grade return) without doing the simulator or the conversation. The real activity takes too long to test with, and a bug in it should not stop work on the platform around it.
+
+**It is off by default and works only where `TEST_ACTIVITY=on`.** It is permanent code, not a throwaway: switch it on to test, off when done.
+
+## What a tester sees
+1. Click the assignment in Canvas. The **landing page** appears in the frame, as for a real activity.
+2. Click its button. A **new tab** opens with a placeholder page, "What did the student do?", and four choices:
+
+| Choice | What it does on CAP's side | Landing page afterwards |
+|---|---|---|
+| **Passed / completed** | Runs the real completion path: posts a score of **1.0**, ends the session | finished |
+| **Completed, not passed** | The same with a score of **0.0** | finished |
+| **In progress** | Marks the session as started | "In progress" |
+| **Complete reset** | Deletes the session, so the next click starts fresh | not started |
+
+3. The tab **closes itself**. If the browser refuses (it only lets a script close a tab it opened), the page says so and asks you to close it.
+4. Exception: if the **grade post fails**, the tab stays open and says so (a failed post is the thing being tested). The detail is in the function's CloudWatch log as `GRADE_POST_FAILED`.
+
+With `CANVAS_MODE=stub` the grade is only logged, and the page says so. With `CANVAS_MODE=live` it is sent.
+
+## What it will not do (each is tested)
+- **It never touches a real activity.** The buttons work only on a session of the module `lifecycle-test`. Any other session gets a 403 and is left alone, even when the token claims the test module but the stored session is a real one.
+- **It writes no research record and issues no badge.** Passing runs the real completion path (grade, session removal) but skips the de-identified evaluation record and the badge.
+- **It takes no SAP account** and has no parameters.
+- **Reset clears CAP's records only.** It does **not** clear Canvas's gradebook. A score already posted stays in Canvas until you clear it there.
+- **When off,** the module cannot be launched (the launch fails, and the log says `TEST_ACTIVITY_DISABLED`), the route answers 403 `TEST_ACTIVITY_DISABLED`, and the module is hidden from the developer launchpad's list.
+- **While on,** every start of the function logs a `TEST_ACTIVITY_ENABLED` warning, so it is not left on unnoticed.
+
+## Turning it on for the deployed function (Kent, in the Lambda console)
+1. **Devin** seeds the module once: `SEED_ONLY_MODULE=lifecycle-test` with the usual seed command (see `infra/aws-setup.md`), then redeploys. A full seed never adds it, so the admin app shows no stray module.
+2. In the Lambda console, Configuration, Environment variables, **Edit** (never the `--environment` command, which replaces every variable):
+   - add `TEST_ACTIVITY` = `on`
+   - set `LTI_DEFAULT_ACTIVITY_ID` = `lifecycle-test` (**write down the old value first**: it is probably `sim-sales-process`)
+3. Click the assignment in Canvas.
+4. **Switch back when done:** restore `LTI_DEFAULT_ACTIVITY_ID`, and set `TEST_ACTIVITY` to `off` or delete it. Environment changes apply to the next request; no redeploy.
+
+While `LTI_DEFAULT_ACTIVITY_ID` points at the test module, **every** launch from that Canvas key is the test activity, so do this when no real student is using it.
+
+## Locally
+Set `TEST_ACTIVITY=on` in `packages/backend/.env`, start the dev server, and open the developer launchpad's `/dev/launch?moduleId=lifecycle-test&persona=<name>` (add `&landing=1` for the framed landing page). The module also appears in the launchpad's list while the switch is on.
+
+## Testing the AI key is separate
+The conversation is skipped here, so this does not exercise the model. Test the key in the admin app: open a module's Conversation guidance and use "Generate a draft with the AI".
+
+## For developers
+- Code: `config/testActivity.ts` (the switch), `services/test/testActivityService.ts` (the four actions), `routes/testActivity.ts` (`POST /test-activity/:action`), `finishSession` in `orchestratorService.ts` (the completion tail shared with real completion), the test branch in `createSession`, and `TestActivityPage.tsx` with a redirect in `LaunchPage.tsx` on the frontend.
+- Tests: `tests/testActivity.test.ts`.
+- When the completion record exists (work package 6, task B3), **reset must delete it too** and **pass / fail must write it**, so the landing page's "completed" state can be tested. Add both to `testActivityService.ts`.

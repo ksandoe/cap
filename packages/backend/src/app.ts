@@ -26,6 +26,10 @@ import { recipeRouter }     from './routes/recipe';
 import { assessmentRouter } from './routes/assessment';
 import { adminRouter }      from './routes/admin';
 import { simRouter }        from './routes/sim';
+import { testActivityRouter } from './routes/testActivity';
+import { isTestActivityEnabled } from './config/testActivity';
+import { logger }           from './services/eventLogger';
+import { EVENTS }           from '@cap/shared';
 import { errorHandler }     from './middleware/errorHandler';
 import { requestLogger }    from './middleware/requestLogger';
 import { authMiddleware }   from './middleware/auth';
@@ -34,10 +38,18 @@ import { authMiddleware }   from './middleware/auth';
 // (it never signs tokens with a default written in the source). Local development is exempt.
 assertProductionSecrets();
 
+// The lifecycle test activity (docs/lifecycle-test-activity.md) is off unless TEST_ACTIVITY=on.
+// Say so in the log at every start while it is on, so it is never left on unnoticed.
+if (isTestActivityEnabled()) {
+  logger.warn(EVENTS.TEST_ACTIVITY_ENABLED, {
+    message: 'TEST_ACTIVITY is on: the lifecycle test activity can be launched and can post test grades. Switch it off when testing is done.',
+  });
+}
+
 /** The student app's page routes that the server must serve index.html for, so that opening
  *  or refreshing one directly works in a deployed build. Keep in step with the routes in
  *  packages/frontend-student/src/App.tsx (a test checks). */
-export const STUDENT_PAGES = ['launch', 'landing', 'wizard', 'error', 'exit'] as const;
+export const STUDENT_PAGES = ['launch', 'landing', 'wizard', 'error', 'exit', 'test-activity'] as const;
 
 export const app = express();
 
@@ -96,6 +108,7 @@ app.use('/session',    authMiddleware, sessionRouter);
 app.use('/assessment', authMiddleware, assessmentRouter);
 app.use('/recipe',     authMiddleware, recipeRouter);
 app.use('/sim',        authMiddleware, simRouter);
+app.use('/test-activity', authMiddleware, testActivityRouter);
 
 // ── Admin App routes (login is public; authMiddleware applied inside router) ──
 app.use('/admin',      adminRouter);
