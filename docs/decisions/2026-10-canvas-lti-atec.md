@@ -9,7 +9,7 @@
 1. **Support boundary.** Kent, David and the College of Business own the application, its hosting and its maintenance. ATEC owns the Canvas-side LTI registration and placement. The long-term model is the same as for any third-party LTI tool. Mir said this boundary removed his main concern.
 2. **Phased integration.**
    - **Phase 1: authentication and launch only.** No name, email, roster (NRPS) or other student information is requested.
-   - **Phase 2: write-back of completion to Canvas.** Whether to use AGS or narrowly scoped Canvas API access is **still open**. Kent proposed AGS; ATEC has more experience with scoped API access.
+   - **Phase 2: write-back of completion to Canvas.** Whether to use AGS or narrowly scoped Canvas API access was open. Kent proposed AGS; ATEC has more experience with scoped API access. **Update 2026-11-29: Kent has decided to use AGS** and will take the reasoning to Mir. Not yet agreed with Mir or ATEC.
 3. **Completion is graded.** The activity awards **all-or-nothing points** in Canvas. David asked about this explicitly, and Kent confirmed it.
 4. **Credly stays out of CAP.** Canvas acts as the intermediary for badges, so CAP never handles student email addresses. Mir called this "cleaner" because the completion record stays in Canvas.
 5. **Governance gate: a dev pilot is not production approval.** Experimentation happens in Canvas Dev now. Formal review (possibly ITPR/HECVAT, as Chris directs) comes before real students use the tool. Production can be limited to selected courses.
@@ -37,7 +37,7 @@
 |---|---|---|
 | Kent / Parand | Find out whether Credly is already covered by the Pearson relationship. If not, **start an ITPR request**. Mir estimates 2–6 weeks for that process. | **Within ~2 weeks of the meeting** (by mid-November 2026) |
 | Kent / David | Phase 1 LTI implementation against Canvas Dev | After ATEC provisions Dev |
-| Team + ATEC | Choose AGS or Canvas API for write-back | Phase 2 |
+| Team + ATEC | ~~Choose AGS or Canvas API for write-back~~ Kent chose AGS (2026-11-29); confirm with Mir and ATEC | Phase 2 |
 | Chris / IT | Decide whether ITPR/HECVAT is needed for production | Before real students use it |
 
 ## Consequences for the code
