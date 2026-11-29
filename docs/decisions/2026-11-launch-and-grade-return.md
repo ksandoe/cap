@@ -61,7 +61,7 @@ Two choices come from how browsers behave:
 - **David reviews** the completion record (new persistent per-learner data, including the raw `sub` already held server-side), the one-time code and the removal of the address token.
 - **Launch verification comes first.** It is already the first item in Aliyah's package, and it now also protects the grade path.
 - **Infrastructure for Kent:** a Secrets Manager secret for the private key, and permission for the function to read it. A scheduled retry would need more.
-- **Work package:** `docs/work-packages/wp6-orchestration-testing-costs.md`, Part B (tasks B1 to B5) and task A8.
+- **Work package:** `docs/work-packages/wp6-orchestration-testing-costs.md`, Part B (tasks B0 and B2 to B5; B1, the AGS comparison, was removed on 2026-11-29) and task A8.
 - **Order:** verified launch, completion record and retry, AGS client, then landing page and "Return to Canvas".
 
 ## 7. To confirm with Mir or in the dev instance
@@ -71,7 +71,9 @@ Two choices come from how browsers behave:
 3. That Canvas sends `launch_presentation.return_url` on assignment launches, and where it leads.
 4. The exact AGS score path and content type (from the specification), and the dev instance's token endpoint address.
 5. That a link inside the framed tool can open a new tab, that a later score overwrites an earlier one, and how the posting policy (automatic or manual) affects when the student sees the grade.
-6. AGS or the scoped API, and the production approval path.
+6. The production approval path for AGS. (AGS over the scoped API was decided by Kent on 2026-11-29; Mir's agreement is still to be confirmed.)
+
+Grade return is tested against the real dev Canvas, not only against a fake (Kent, 2026-11-29): the dev course has only Aliyah, David and Kent enrolled. See the work package, Part B.
 
 ## 7a. Progress
 

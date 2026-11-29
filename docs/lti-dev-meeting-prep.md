@@ -180,7 +180,7 @@ console.log(JSON.stringify(jwk, null, 2));
 
 ## 4. Decisions to bring up (from the ATEC note)
 
-1. Grade write-back: AGS or a narrowly scoped Canvas API. Open. Kent proposed AGS, and ATEC has more experience with the API route.
+1. Grade write-back: AGS or a narrowly scoped Canvas API. Kent proposed AGS, and ATEC has more experience with the API route. **Update 2026-11-29: Kent decided on AGS** and will take it to Mir.
 2. One tool registration or one per course, and who creates the placements. Added 2026-11-20: Chico State has a **separate dev instance and a production instance**, so each needs its own developer key, client ID and deployment ID. The backend reads one client ID and one deployment ID from its settings, so a dev backend and a production backend should be separate deployments, unless we build a small registry of platforms and deployments (§2).
 3. What has to pass formal review (ITPR, HECVAT) before real students launch it.
 4. Student email at launch (§3A): a separate survey launcher with its own key, or a fallback. Decide after Arash, David and the IRB weigh in.
