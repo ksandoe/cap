@@ -18,6 +18,103 @@ import { deriveLearnerKey }  from '../identity/learnerKey';
 import { logger }            from '../eventLogger';
 import { EVENTS }            from '@cap/shared';
 
+// LTI claim names (IMS spec URIs) used by the launch handlers below.
+const CUSTOM_CLAIM             = 'https://purl.imsglobal.org/spec/lti/claim/custom';
+const MESSAGE_TYPE_CLAIM       = 'https://purl.imsglobal.org/spec/lti/claim/message_type';
+const LAUNCH_PRESENTATION_CLAIM = 'https://purl.imsglobal.org/spec/lti/claim/launch_presentation';
+const AGS_ENDPOINT_CLAIM       = 'https://purl.imsglobal.org/spec/lti-ags/claim/endpoint';
+
+// The AGS scopes defined by the IMS spec (the Score service is write-only,
+// so there is no score.readonly). Only these fixed names are reported, as
+// booleans — never the raw scope strings — plus a count of any others, so an
+// unexpected scope stays visible without logging its text.
+const AGS_SCOPE_FLAGS: Record<string, string> = {
+  lineitem:         'https://purl.imsglobal.org/spec/lti-ags/scope/lineitem',
+  lineitemReadonly: 'https://purl.imsglobal.org/spec/lti-ags/scope/lineitem.readonly',
+  score:            'https://purl.imsglobal.org/spec/lti-ags/scope/score',
+  resultReadonly:   'https://purl.imsglobal.org/spec/lti-ags/scope/result.readonly',
+};
+
+const asRecord = (v: unknown): Record<string, any> =>
+  (typeof v === 'object' && v !== null ? v : {}) as Record<string, any>;
+
+// document_target and message_type are spec-defined enums. Because the token
+// is unverified, only recognized values are logged — anything else becomes
+// 'other', and a missing value stays undefined. Truncation alone would still
+// let arbitrary text (including newlines that forge log lines) into CloudWatch.
+// Values per the LTI Core spec: document_target MUST be one of frame, iframe
+// or window; message_type names the launch kind (DataPrivacyLaunchRequest is
+// the LTI data-privacy service's type). Anything else becomes 'other'.
+const DOCUMENT_TARGETS: ReadonlySet<string> = new Set(['frame', 'iframe', 'window']);
+const MESSAGE_TYPES: ReadonlySet<string> = new Set([
+  'LtiResourceLinkRequest',
+  'LtiDeepLinkingRequest',
+  'LtiSubmissionReviewRequest',
+  'DataPrivacyLaunchRequest',
+]);
+
+const specEnum = (v: unknown, allowed: ReadonlySet<string>): string | undefined =>
+  typeof v === 'string' && v ? (allowed.has(v) ? v : 'other') : undefined;
+
+// Custom parameter names also come from the unverified token. Only names in a
+// conservative character set are logged (bounded length, capped count); the
+// rest collapse to '<invalid>'. Names are developer-chosen labels, not user
+// data — but an unverified token could put anything there, including text
+// shaped to look like a log entry.
+const SAFE_PARAM_NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
+const MAX_PARAM_NAMES  = 32;
+
+/**
+ * B0 launch observation (docs/work-packages/wp6-orchestration-testing-costs.md):
+ * what an assignment launch actually carries, for the grade-return design
+ * (B3–B5). Records presence flags plus a few bounded, non-sensitive values
+ * (spec enum names, scope booleans, custom parameter NAMES). Never logs claim
+ * values that identify anyone or anywhere: no iss, sub, login_hint, URLs,
+ * line item addresses, deployment/client IDs, or custom parameter values.
+ * Runs on the unverified token, so every field must stay a flag, a fixed spec
+ * name, or an allowlisted enum value — a forged launch could put anything in
+ * the values.
+ */
+function launchClaimsSummary(claims: Record<string, any>) {
+  const ags        = asRecord(claims[AGS_ENDPOINT_CLAIM]);
+  const lineitem   = typeof ags.lineitem === 'string' && ags.lineitem ? ags.lineitem : undefined;
+  const scopes     = Array.isArray(ags.scope) ? ags.scope.filter((s: unknown) => typeof s === 'string') : [];
+  const presentation = asRecord(claims[LAUNCH_PRESENTATION_CLAIM]);
+  const custom     = asRecord(claims[CUSTOM_CLAIM]);
+
+  // Does the grade address sit on the platform's own host? DIAGNOSTIC ONLY —
+  // the token is unverified, so this is never authorization or proof of a
+  // verified launch (that is task A1). Compares against LTI_PLATFORM_URL only:
+  // claims.iss is unverified AND Canvas's issuer host may legitimately differ
+  // from the AGS service host, so it is never a fallback. The host itself is
+  // never logged; null when either side cannot be parsed or the env is unset.
+  let lineitemOnPlatformHost: boolean | null = null;
+  const platformUrl = process.env.LTI_PLATFORM_URL;
+  if (lineitem && platformUrl) {
+    try {
+      lineitemOnPlatformHost = new URL(lineitem).host === new URL(platformUrl).host;
+    } catch { lineitemOnPlatformHost = null; }
+  }
+
+  const paramNames = Object.keys(custom).sort();
+
+  return {
+    hasLineitem:           !!lineitem,
+    agsScopes: {
+      ...Object.fromEntries(
+        Object.entries(AGS_SCOPE_FLAGS).map(([key, uri]) => [key, scopes.includes(uri)])),
+      otherCount: scopes.filter(s => !Object.values(AGS_SCOPE_FLAGS).includes(s)).length,
+    },
+    hasReturnUrl:          typeof presentation.return_url === 'string' && !!presentation.return_url,
+    documentTarget:        specEnum(presentation.document_target, DOCUMENT_TARGETS),
+    messageType:           specEnum(claims[MESSAGE_TYPE_CLAIM], MESSAGE_TYPES),
+    customParamNames:      paramNames.slice(0, MAX_PARAM_NAMES)
+                             .map(n => SAFE_PARAM_NAME.test(n) ? n : '<invalid>'),
+    customParamOtherCount: Math.max(0, paramNames.length - MAX_PARAM_NAMES),
+    lineitemOnPlatformHost,
+  };
+}
+
 export async function handleOidcLogin(req: Request, res: Response): Promise<void> {
   // The LTI standard lets a platform start login with a GET or a POST (Canvas is reported to
   // send a POST), so read the parameters from the query and the form body. A repeated
@@ -97,10 +194,16 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
     const claims  = JSON.parse(Buffer.from(idToken.split('.')[1], 'base64').toString());
     // ^ placeholder: replace with jose jwtVerify() against Canvas JWKS
 
+    // B0: record which launch claims arrived (presence only). Diagnostics must
+    // never break a launch, so a failure here is swallowed.
+    try {
+      logger.info(EVENTS.LTI_LAUNCH_CLAIMS, launchClaimsSummary(claims));
+    } catch { /* ignore */ }
+
     // Phase 1 launch data (docs/decisions/2026-10-canvas-lti-atec.md):
     // learner = iss + sub, activity = LIFT-owned custom parameter.
     // No name/email/roster claims are read.
-    const custom   = claims['https://purl.imsglobal.org/spec/lti/claim/custom'] ?? {};
+    const custom   = claims[CUSTOM_CLAIM] ?? {};
     const moduleId = resolveActivityId(custom);
     if (!moduleId) {
       throw new Error('LTI launch has no activity_id custom parameter and the server has no LTI_DEFAULT_ACTIVITY_ID');

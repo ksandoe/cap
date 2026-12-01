@@ -35,6 +35,7 @@ beforeAll(async () => {
   process.env.LTI_OIDC_AUTH_URL = AUTH_URL;
   process.env.LTI_CLIENT_ID     = CLIENT;
   process.env.LTI_REDIRECT_URI  = REDIRECT;
+  process.env.LTI_PLATFORM_URL  = 'https://canvas.example.test';
   const { app } = await import('../app');
   // The launch tests below need the simulator module to exist in the store.
   const { seedLocalStore, localModuleConfigDb } = await import('../db/localStore');
@@ -159,23 +160,31 @@ describe('logging', () => {
 // hand the server an unsigned token. They cover only the choice of activity.
 const CUSTOM_CLAIM = 'https://purl.imsglobal.org/spec/lti/claim/custom';
 
-const fakeIdToken = (custom?: Record<string, unknown>) => {
+const fakeIdToken = (custom?: Record<string, unknown>, extra?: Record<string, unknown>) => {
   const claims = {
     iss: 'https://canvas.example.test',
     sub: 'student-sub-1',
     'https://purl.imsglobal.org/spec/lti/claim/context': { id: 'ctx-1' },
     'https://purl.imsglobal.org/spec/lti/claim/resource_link': { id: 'link-1' },
     ...(custom ? { [CUSTOM_CLAIM]: custom } : {}),
+    ...(extra ?? {}),
   };
   return ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'sig'].join('.');
 };
 
-const launch = (custom?: Record<string, unknown>) => fetch(`${base}/lti/launch`, {
+const launch = (custom?: Record<string, unknown>, extra?: Record<string, unknown>) => fetch(`${base}/lti/launch`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-  body: form({ id_token: fakeIdToken(custom), state: 'x' }),
+  body: form({ id_token: fakeIdToken(custom, extra), state: 'x' }),
   redirect: 'manual',
 });
+
+/** The payload of the one LTI_LAUNCH_CLAIMS log line a launch writes. */
+function claimsLogPayload(spy: ReturnType<typeof vi.spyOn>): any {
+  const call = spy.mock.calls.find(c => String(c[0]).includes('LTI_LAUNCH_CLAIMS'));
+  expect(call, 'expected an LTI_LAUNCH_CLAIMS log line').toBeTruthy();
+  return call![1];
+}
 
 /** Run `body` with LTI_DEFAULT_ACTIVITY_ID set (or removed), then restore it. */
 async function withDefaultActivity(value: string | undefined, body: () => Promise<void>) {
@@ -235,5 +244,117 @@ describe('POST /lti/launch', () => {
       const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
       expect(payload.moduleId).toBe('other-activity');
     });
+  });
+});
+
+// ── B0: the launch-claims observation line ───────────────────────────────────
+// docs/work-packages/wp6-orchestration-testing-costs.md — one structured log
+// event recording WHICH launch claims arrived, never their values.
+describe('LTI_LAUNCH_CLAIMS logging', () => {
+  const LINEITEM = 'https://canvas.example.test/api/lti/courses/1/line_items/9';
+  const RETURN   = 'https://canvas.example.test/courses/1/assignments/2';
+
+  it('records presence of AGS, presentation and custom claims — never values', async () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const r = await launch(
+        { activity_id: 'sim-sales-process', secret_param: 'MUST_NOT_BE_LOGGED' },
+        {
+          'https://purl.imsglobal.org/spec/lti/claim/message_type': 'LtiResourceLinkRequest',
+          'https://purl.imsglobal.org/spec/lti/claim/launch_presentation': {
+            document_target: 'iframe', return_url: RETURN,
+          },
+          'https://purl.imsglobal.org/spec/lti-ags/claim/endpoint': {
+            lineitem: LINEITEM,
+            scope: [
+              'https://purl.imsglobal.org/spec/lti-ags/scope/score',
+              'https://purl.imsglobal.org/spec/lti-ags/scope/lineitem',
+              'https://unexpected.example.test/weird/scope',
+            ],
+          },
+        });
+      expect(r.status).toBe(302);
+
+      const payload = claimsLogPayload(spy);
+      expect(payload.hasLineitem).toBe(true);
+      expect(payload.agsScopes).toEqual({
+        lineitem: true, lineitemReadonly: false, score: true,
+        resultReadonly: false, otherCount: 1,
+      });
+      expect(payload.hasReturnUrl).toBe(true);
+      expect(payload.documentTarget).toBe('iframe');
+      expect(payload.messageType).toBe('LtiResourceLinkRequest');
+      expect(payload.customParamNames).toEqual(['activity_id', 'secret_param']);
+      expect(payload.customParamOtherCount).toBe(0);
+      expect(payload.lineitemOnPlatformHost).toBe(true);
+
+      const printed = JSON.stringify(spy.mock.calls);
+      expect(printed).not.toContain(LINEITEM);            // no addresses
+      expect(printed).not.toContain(RETURN);
+      expect(printed).not.toContain('MUST_NOT_BE_LOGGED'); // no custom values
+      expect(printed).not.toContain('student-sub-1');      // no student id
+      expect(printed).not.toContain('canvas.example.test');// no platform address
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('reports absence cleanly when Canvas sends none of the grade claims', async () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await withDefaultActivity('sim-sales-process', async () => {
+        const r = await launch({ activity_id: 'sim-sales-process' });
+        expect(r.status).toBe(302);
+      });
+      const payload = claimsLogPayload(spy);
+      expect(payload.hasLineitem).toBe(false);
+      expect(payload.agsScopes.otherCount).toBe(0);
+      expect(payload.agsScopes.score).toBe(false);
+      expect(payload.hasReturnUrl).toBe(false);
+      expect(payload.customParamNames).toEqual(['activity_id']);
+      expect(payload.lineitemOnPlatformHost).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('cannot be made to log arbitrary text by a hostile token', async () => {
+    // The token is unverified, so every "value-shaped" field is attacker
+    // controlled. Inject strings that would be dangerous if echoed: a fake log
+    // line, an address, and an over-long param name. None may reach the log.
+    const injected = 'INJECTED_LOG_LINE do not log this';
+    const evilParam = `bad${'x'.repeat(200)}`;
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const r = await launch(
+        { activity_id: 'sim-sales-process', [evilParam]: 'v', 'has space': 'v' },
+        {
+          'https://purl.imsglobal.org/spec/lti/claim/message_type': injected,
+          'https://purl.imsglobal.org/spec/lti/claim/launch_presentation': {
+            document_target: injected, return_url: 'https://evil.example.test/x',
+          },
+          'https://purl.imsglobal.org/spec/lti-ags/claim/endpoint': {
+            lineitem: 'not a url at all',
+            scope: injected,   // not even an array
+          },
+        });
+      expect(r.status).toBe(302);
+
+      const payload = claimsLogPayload(spy);
+      expect(payload.documentTarget).toBe('other');
+      expect(payload.messageType).toBe('other');
+      expect(payload.hasLineitem).toBe(true);            // presence still reported
+      expect(payload.lineitemOnPlatformHost).toBeNull(); // unparseable → null
+      expect(payload.agsScopes.score).toBe(false);       // non-array scope ignored
+      expect(payload.customParamNames).toContain('<invalid>');
+
+      const printed = JSON.stringify(spy.mock.calls);
+      expect(printed).not.toContain(injected);
+      expect(printed).not.toContain(evilParam);
+      expect(printed).not.toContain('evil.example.test');
+      expect(printed).not.toContain('has space');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
