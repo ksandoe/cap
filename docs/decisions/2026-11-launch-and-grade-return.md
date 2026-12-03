@@ -100,10 +100,41 @@ Grade return is tested against the real dev Canvas, not only against a fake (Ken
 
 **Surprises for B4:**
 
-1. **The grade address's host differs from `LTI_PLATFORM_URL`'s host.** Observed: the AGS endpoint Canvas sends does not share a host with the configured platform URL (the exact hosts were deliberately not logged). The leading explanation is item 4 below — the env var points at the production platform while these launches came from the dev instance — but whether the line-item host matches the platform host *in production* is unverified. Consequence: B4's "refuse a line item not on Canvas's host" check **cannot** be a simple host equality against `LTI_PLATFORM_URL`. It needs either a configurable allowlist of AGS hosts or validation by a different means. Decide with David before building B4.
+1. **The grade address's host differs from `LTI_PLATFORM_URL`'s host, and that is expected.** Observed: the AGS endpoint Canvas sends does not share a host with the configured platform URL (the exact hosts were deliberately not logged). Canvas cloud uses one shared issuer (`https://canvas.instructure.com`) for every institution's instance, and the grade address sits on the instance's own host, so the two do not match for dev or for production (from Canvas's launch documentation and Instructure community answers; not independently confirmed for this instance). Consequence: B4's "refuse a line item not on Canvas's host" check **cannot** be a host equality against `LTI_PLATFORM_URL`. It needs a configured allowlist of grade-service hosts (the dev instance now, production later), applied only after launch verification (A1), because the address comes from the launch token. Decide with David before building B4.
 2. **Only the `score` scope was granted.** If B4 ever needs to read the line item (for example to confirm `scoreMaximum`), it cannot — `lineitem.readonly` would be sufficient for that and Mir would need to enable it on the dev key. Posting scores needs only `score`, which is present.
 3. **No custom parameters on the dev assignment.** Expected in test mode (`LTI_DEFAULT_ACTIVITY_ID=lifecycle-test` resolves the activity), but it means the production placement must either carry an `activity_id` custom parameter or rely on the resource-link mechanism (A7) — worth confirming with Mir how the real activities will be distinguished.
-4. **The platform URL is the production Instructure subdomain, not the dev instance's.** Whether this explains the line-item host mismatch is unconfirmed. It may also matter for A1: if `iss` is verified against `LTI_PLATFORM_URL`, dev launches could fail unless the dev function's platform config is revisited (open question).
+4. **`iss` cannot tell dev from production.** Every Canvas cloud instance sends the same `iss`, so launch verification (A1) must also check `aud` (the client ID) and `deployment_id`. Check `LTI_PLATFORM_URL` in the dev function's settings: it should be the shared issuer address. If it is, nothing is misconfigured and dev launches will pass an `iss` check.
+
+**Canvas dev key configuration (Mir's ticket report, 2026-12-03).** What the Canvas administrator says is set up on the dev key. This is a report from Mir, not something checked independently, except where B0 above confirms it. (Mir's "Phase 1 / Phase 2" are the Canvas setup stages, not the work-package phases.)
+
+| Item | Setup |
+|---|---|
+| Key type | Manual LTI 1.3 key, Canvas development instance |
+| Placements | Course Navigation (Phase 1) and `assignment_selection` (Phase 2) |
+| Target link | The same fixed address for both placements; no Deep Linking. An instructor creates an assignment with Submission Type: External Tool and Canvas uses the configured address |
+| Assignment placement message type | `LtiResourceLinkRequest` (B0 confirmed) |
+| Privacy level | `anonymous`; identity is the `sub` claim, no name or email |
+| AGS scopes | `https://purl.imsglobal.org/spec/lti-ags/scope/score` only (B0 confirmed: no `lineitem`, `lineitem.readonly` or `result.readonly`) |
+| Deployment | Newer Canvas Apps model: one root-level deployment, availability limited through sub-account and course controls |
+| Key pair | The existing developer key pair and public key are kept, so the dev key in `cap/lti-dev` stays valid |
+
+**What this means for the design:**
+- Because there is one fixed address and no Deep Linking, every assignment launches the same target and carries no custom parameters (B0 confirmed). Today the activity comes from `LTI_DEFAULT_ACTIVITY_ID`, one value for the whole function. That works for testing and cannot tell two activities apart. Before more than one activity runs, choose a mechanism (A7: bind each assignment's resource link to an activity, or carry the activity in the assignment's own address if Canvas sends it back). Neither is confirmed in the dev instance. The activity must come from the **verified** launch, and an unknown activity must be refused (today it is accepted).
+- With one root-level deployment, one `deployment_id` covers the whole dev instance. Production will need its own key, client ID and deployment (open question below).
+- `score` alone is enough to post a score to the grade line Canvas creates for the assignment. B4 does not need `lineitem` unless it must read or create grade lines.
+
+**Questions for Mir (to ask on the ticket; record the answers here):**
+1. Can an instructor enter their own address when creating an External Tool assignment, and does the full address, including any query part, come back as the launch's target link?
+2. What is the production path (separate key, client ID and deployment) and the timing for Spring 2027?
+3. Does production get a separate deployment ID from the dev root-level one?
+
+**Token request for B4 (Mir's email, 2026-12-03; matches the endpoint she gave on 2026-11-26).** The grade client gets its access token with a `POST` to Canvas's shared token endpoint, `https://sso.canvaslms.com/login/oauth2/token`. Mir says the dev instance's own `/login/oauth2/token` address could also work; use the documented shared one unless it fails. The form body has four fields:
+- `grant_type=client_credentials`
+- `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`
+- `client_assertion=<a JWT signed with CAP's private key>` (the key in `cap/lti-dev`)
+- `scope=https://purl.imsglobal.org/spec/lti-ags/scope/score`
+
+Not in Mir's note and still to confirm against the real dev Canvas (the test activity's failure diagnostics will show Canvas's error if any is wrong): the assertion's claims (`iss` and `sub` the client ID, `aud` the token endpoint address used, a unique `jti`, short `exp`) and its `kid` header matching the key registered with Canvas. The token endpoint address is **configuration** (an environment variable), never read from the launch token, which is unverified.
 
 ## 8. Open decisions
 
