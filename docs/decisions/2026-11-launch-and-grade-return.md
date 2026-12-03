@@ -85,6 +85,26 @@ Grade return is tested against the real dev Canvas, not only against a fake (Ken
 - **Not decided by anyone yet:** whether Canvas reports an assignment launch as framed. The page does not depend on it, because it checks the frame itself. B0's log line (`launch_presentation.document_target`) is still worth reading.
 - **Found while building:** the session routes under `/session/:id` do not check that the id in the address belongs to the token's session, so any valid token can read any session whose id it knows. Ids are random, which limits the risk, but the check should be added (Aliyah's list, David to review). The new status route avoids it by using the token's own session.
 
+**B0 launch observation (2026-12-02, real dev assignment launch).** The `LTI_LAUNCH_CLAIMS` event (PR #87, deployed to the dev function) was read from CloudWatch after launching the test assignment. Only presence flags and restricted diagnostic values were recorded; no raw URLs, tokens, IDs, or custom parameter values were logged. Results:
+
+| Question | Answer |
+|---|---|
+| Does Canvas send the AGS line item on an assignment launch? | **Yes** (`hasLineitem: true`) — B4 has its grade address |
+| Which AGS scopes were granted? | **`score` only.** `lineitem`, `lineitem.readonly` and `result.readonly` were all absent (`otherCount: 0`). Enough to post scores; we cannot read line item details or results |
+| Does Canvas send `launch_presentation.return_url`? | **Yes** (`hasReturnUrl: true`) — B5's "Return to Canvas" has its target |
+| Does Canvas report an assignment launch as framed? | **Yes** — `document_target` was `iframe`, which *supports* the landing-page-in-frame design (the landing page itself has not been exercised by this launch) |
+| Message type | `LtiResourceLinkRequest` — a normal assignment launch, not deep linking |
+| Custom parameters | **None sent** (`customParamNames: []`). Activity resolution on this launch relied entirely on `LTI_DEFAULT_ACTIVITY_ID`. For real multi-activity use, custom parameters must be configured in Canvas or selection must move to resource-link/deep-linking (A7) |
+| Does the line item host match the platform host? | **No** (`lineitemOnPlatformHost: false`) — see below |
+| Does a launch from the course navigation link carry a line item? | **No** (`hasLineitem: false`, verified 2026-12-02). The nav-link launch otherwise looks identical: `score` scope, `return_url`, `iframe`, `LtiResourceLinkRequest`. **Grade return only exists on assignment launches** — other placements have no gradebook line |
+
+**Surprises for B4:**
+
+1. **The grade address's host differs from `LTI_PLATFORM_URL`'s host.** Observed: the AGS endpoint Canvas sends does not share a host with the configured platform URL (the exact hosts were deliberately not logged). The leading explanation is item 4 below — the env var points at the production platform while these launches came from the dev instance — but whether the line-item host matches the platform host *in production* is unverified. Consequence: B4's "refuse a line item not on Canvas's host" check **cannot** be a simple host equality against `LTI_PLATFORM_URL`. It needs either a configurable allowlist of AGS hosts or validation by a different means. Decide with David before building B4.
+2. **Only the `score` scope was granted.** If B4 ever needs to read the line item (for example to confirm `scoreMaximum`), it cannot — `lineitem.readonly` would be sufficient for that and Mir would need to enable it on the dev key. Posting scores needs only `score`, which is present.
+3. **No custom parameters on the dev assignment.** Expected in test mode (`LTI_DEFAULT_ACTIVITY_ID=lifecycle-test` resolves the activity), but it means the production placement must either carry an `activity_id` custom parameter or rely on the resource-link mechanism (A7) — worth confirming with Mir how the real activities will be distinguished.
+4. **The platform URL is the production Instructure subdomain, not the dev instance's.** Whether this explains the line-item host mismatch is unconfirmed. It may also matter for A1: if `iss` is verified against `LTI_PLATFORM_URL`, dev launches could fail unless the dev function's platform config is revisited (open question).
+
 ## 8. Open decisions
 
 - What counts as passed, and whether a failed attempt posts 0.0 or nothing.
