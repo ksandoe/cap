@@ -119,12 +119,12 @@ Grade return is tested against the real dev Canvas, not only against a fake (Ken
 | Key pair | The existing developer key pair and public key are kept, so the dev key in `cap/lti-dev` stays valid |
 
 **What this means for the design:**
-- Because there is one fixed address and no Deep Linking, every assignment launches the same target and carries no custom parameters (B0 confirmed). Today the activity comes from `LTI_DEFAULT_ACTIVITY_ID`, one value for the whole function. That works for testing and cannot tell two activities apart. Before more than one activity runs, choose a mechanism (A7: bind each assignment's resource link to an activity, or carry the activity in the assignment's own address if Canvas sends it back). Neither is confirmed in the dev instance. The activity must come from the **verified** launch, and an unknown activity must be refused (today it is accepted).
+- Because there is one fixed address and no Deep Linking, every assignment launches the same target and carries no custom parameters (B0 confirmed). Today the activity comes from `LTI_DEFAULT_ACTIVITY_ID`, one value for the whole function. That works for testing and cannot tell two activities apart. **Decided (Kent, 2026-12-03): no custom parameters for now; the activity is chosen by the launch's resource link ID** (A7). That needs a binding kept by CAP, from the resource link (with the issuer and deployment ID) to an activity. Still to design: who creates a binding (a staff page that lists launches with no binding, or the instructor on first launch, which needs launch verification first); what a launch with no binding shows the student; and what happens when a course is copied or an assignment is re-created (see the question below). The activity must come from the **verified** launch, and an unknown activity must be refused (today it is accepted).
 - With one root-level deployment, one `deployment_id` covers the whole dev instance. Production will need its own key, client ID and deployment (open question below).
 - `score` alone is enough to post a score to the grade line Canvas creates for the assignment. B4 does not need `lineitem` unless it must read or create grade lines.
 
 **Questions for Mir (to ask on the ticket; record the answers here):**
-1. Can an instructor enter their own address when creating an External Tool assignment, and does the full address, including any query part, come back as the launch's target link?
+1. When a course is copied, or an external tool assignment is re-created, does Canvas give it a new resource link ID, and does the launch also carry the earlier ID so a binding can follow the assignment?
 2. What is the production path (separate key, client ID and deployment) and the timing for Spring 2027?
 3. Does production get a separate deployment ID from the dev root-level one?
 
