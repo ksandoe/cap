@@ -41,13 +41,22 @@ const ddbEvalDb = {
     return (r.Item as EvalRecord) ?? null;
   },
   async listForModule(moduleId: string): Promise<EvalRecord[]> {
-    // Scan is fine at PoC scale — the eval table is small.
-    const r = await ddb.send(new ScanCommand({
-      TableName: TABLE,
-      FilterExpression: 'moduleId = :mid',
-      ExpressionAttributeValues: { ':mid': moduleId },
-    }));
-    return (r.Items ?? []) as EvalRecord[];
+    // Scan is fine at PoC scale, but it must read EVERY page. A scan returns at most about
+    // 1 MB (transcripts are large) and then the filter is applied; reading one page would
+    // silently drop every record beyond it.
+    const items: EvalRecord[] = [];
+    let startKey: Record<string, any> | undefined;
+    do {
+      const r = await ddb.send(new ScanCommand({
+        TableName: TABLE,
+        FilterExpression: 'moduleId = :mid',
+        ExpressionAttributeValues: { ':mid': moduleId },
+        ExclusiveStartKey: startKey,
+      }));
+      items.push(...((r.Items ?? []) as EvalRecord[]));
+      startKey = r.LastEvaluatedKey;
+    } while (startKey);
+    return items;
   },
 };
 
