@@ -41,5 +41,5 @@ If the analysis needs any of these, decide that before the pilot. The completion
 - Keep extracts out of the repository and, for real data, out of a synced personal folder such as OneDrive.
 - The admin Evaluations page (`/admin/evaluations`) reads the same table one attempt at a time and has no download.
 
-## Known limit elsewhere
-`evalDb.listForModule` (used by the admin Evaluations page) reads a single page of the table. A DynamoDB scan returns about 1 MB at a time, so once the table is larger than that, records beyond the first page are silently missing from the page. This extract command reads every page; the page itself is not changed yet.
+## Known limit elsewhere (fixed in PR 91)
+`evalDb.listForModule` (used by the admin Evaluations page) read a single page of the table. A DynamoDB scan returns about 1 MB at a time, so once the table was larger than that, records beyond the first page were silently missing from the page. PR 91 fixes it; until that is deployed, the deployed page can miss records. This extract command reads every page and is not affected.
