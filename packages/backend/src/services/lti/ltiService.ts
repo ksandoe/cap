@@ -216,6 +216,7 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
       ltiResourceLinkId: claims['https://purl.imsglobal.org/spec/lti/claim/resource_link']?.id,
       agsEndpoint:       claims['https://purl.imsglobal.org/spec/lti-ags/claim/endpoint']?.lineitem,
       lisResultSourcedId:claims['https://purl.imsglobal.org/spec/lti/claim/lis']?.result_sourcedid,
+      returnUrl:         claims[LAUNCH_PRESENTATION_CLAIM]?.return_url,   // B5 "Return to Canvas"; server-side only
       moduleId,
     };
 

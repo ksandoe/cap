@@ -28,6 +28,9 @@ import { issueSessionToken }  from '../identity/sessionToken';
 import { acquireSapAccount, releaseSapAccount } from '../sap/sapPool';
 import { verifySapDocuments } from '../sap/sapConnector';
 import { postGradeToCanvas }  from '../grade/gradeService';
+import {
+  noteLaunch, recordCompletion, recordGradeOutcome,
+} from '../grade/completionService';
 import { issueBadge }         from '../badge/badgeService';
 import { sessionDb }          from '../../db/sessionDb';
 import { recipeDb }           from '../../db/recipeDb';
@@ -64,7 +67,7 @@ function stateForPhase(phase: number): string {
 export async function createSession(ltiContext: {
   canvasUuid: string; ltiContextId: string; ltiResourceLinkId: string;
   agsEndpoint: string; lisResultSourcedId: string; moduleId: string;
-  ltiSub?: string;
+  ltiSub?: string; returnUrl?: string;
 }, opts: { sessionKey?: string } = {}): Promise<{ sessionToken: string; redirectPhase: number; sessionKey: string }> {
 
   // The lifecycle test module exists only where TEST_ACTIVITY=on. Refused first, so even an
@@ -118,6 +121,9 @@ export async function createSession(ltiContext: {
       moduleId: existing.moduleId,   currentPhase: existing.phaseReached,
       canvasUuid: existing.canvasUuid,
     });
+    // B3: the completion record learns about this launch (and retries any
+    // grade still owed) — never blocks or breaks the resume.
+    await noteLaunch({ ...ltiContext, attemptNumber: existing.attemptNumber });
     return { sessionToken: token, redirectPhase: existing.phaseReached,
              sessionKey: (updates.sessionKey ?? existing.sessionKey) as string };
   }
@@ -176,6 +182,7 @@ export async function createSession(ltiContext: {
     ltiResourceLinkId:  ltiContext.ltiResourceLinkId,
     agsEndpoint:        ltiContext.agsEndpoint,
     lisResultSourcedId: ltiContext.lisResultSourcedId,
+    returnUrl:          ltiContext.returnUrl,   // server-side only — B5's "Return to Canvas"
     // server-side only — never sent to browser; sim activities take no pool account
     ...(sapUsername ? { sapUsername } : {}),
     activityKind,         // 'sim' runs the embedded simulator; 'live' the SAP pool
@@ -194,6 +201,7 @@ export async function createSession(ltiContext: {
     currentPhase: PHASES.CHECKIN, canvasUuid: ltiContext.canvasUuid,
   });
 
+  await noteLaunch({ ...ltiContext, attemptNumber: 1 });
   return { sessionToken: token, redirectPhase: PHASES.CHECKIN, sessionKey: session.sessionKey };
 }
 
@@ -234,7 +242,7 @@ export async function getSession(req: Request, res: Response): Promise<void> {
   // `parameters` stays — they are this student's own assignment values.
   const {
     sapUsername: _sap, canvasUuid: _cu, ltiSub: _sub,
-    agsEndpoint: _ags, lisResultSourcedId: _lis, ...safeSession
+    agsEndpoint: _ags, lisResultSourcedId: _lis, returnUrl: _ret, ...safeSession
   } = session as any;
   res.json(safeSession);
 }
@@ -445,12 +453,18 @@ export async function finishSession(
   const score = badgeAwarded ? 1.0 : 0.0;
   const issuingBadge = badgeAwarded && (opts.badge ?? true);
 
+  // B3: write the durable completion record BEFORE the post is attempted, so
+  // a crash or Canvas outage mid-post still leaves a retryable record. The
+  // session is deleted below either way; the record is what survives.
+  await recordCompletion(session, score, badgeAwarded);
+
   // Post-completion workflow (parallel where possible)
   const [grade] = await Promise.allSettled([
     postGradeToCanvas(session, score),
     issuingBadge ? issueBadge(session) : Promise.resolve(),
   ]);
   const gradeError = grade.status === 'rejected' ? describeGradeFailure(grade.reason) : undefined;
+  await recordGradeOutcome(session, gradeError);
 
   // A test session whose post failed stays, so the post can be repeated.
   if (gradeError && opts.keepOnGradeFailure) return { score, gradePosted: false, gradeError };

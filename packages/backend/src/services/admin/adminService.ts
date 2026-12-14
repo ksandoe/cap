@@ -9,6 +9,9 @@ import crypto from 'crypto';
 import { releaseSapAccount as poolRelease } from '../sap/sapPool';
 import { moduleConfigDb, DEFAULT_THRESHOLDS } from '../../db/moduleConfigDb';
 import { assetDb } from '../../db/assetDb';
+import {
+  listPendingGrades, retryAllPendingGrades,
+} from '../grade/completionService';
 
 // ── Recipe image uploads ──────────────────────────────────────────────────────
 // Authors embed screenshots in rich-text/instruction fields. Stored as base64
@@ -98,4 +101,17 @@ export async function getIrbConfig(req: Request, res: Response): Promise<void> {
 export async function saveIrbConfig(req: Request, res: Response): Promise<void> {
   // TODO: upsert IRB config. Does not retroactively alter existing research records.
   res.status(501).json({ error: 'Not implemented.' });
+}
+
+// ── Grade return (B3 completion records) ──────────────────────────────────────
+// The posting fields (line item address, raw sub) are never returned — even to
+// admins. Status, attempt counts and reason codes are enough to see what is
+// owed and whether a retry worked.
+
+export async function listPendingGradesHandler(req: Request, res: Response): Promise<void> {
+  res.json({ pending: await listPendingGrades() });
+}
+
+export async function retryPendingGradesHandler(req: Request, res: Response): Promise<void> {
+  res.json(await retryAllPendingGrades());
 }
