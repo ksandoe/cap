@@ -97,3 +97,8 @@ adminRouter.post('/audit-log/query',             requireRole(['admin']), adminSv
 adminRouter.get( '/health',                      requireRole(['admin']), adminSvc.getIntegrationHealth);
 adminRouter.get( '/irb-config/:id',              requireRole(['admin']), adminSvc.getIrbConfig);
 adminRouter.post('/irb-config',                  requireRole(['admin']), adminSvc.saveIrbConfig);
+
+// Grade return (B3): which completions still owe Canvas a score, and a manual
+// retry of all of them. Admin-only — the records hold per-learner posting data.
+adminRouter.get( '/grades/pending',              requireRole(['admin']), adminSvc.listPendingGradesHandler);
+adminRouter.post('/grades/retry-pending',        requireRole(['admin']), adminSvc.retryPendingGradesHandler);

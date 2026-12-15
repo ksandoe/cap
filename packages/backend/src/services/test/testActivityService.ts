@@ -10,7 +10,9 @@
  *   - The session is the one in the signed token, never one named in the address.
  *   - Passing and failing run the real completion tail (grade post, session removal) but write
  *     NO research record and issue NO badge.
- *   - Reset removes CAP's session only. It does not touch Canvas's gradebook.
+ *   - Reset removes CAP's session and the test activity's completion record (B3). It does not
+ *     touch Canvas's gradebook.
+ *   - Pass, fail and repost all run finishSession, so they write and update the completion record.
  *
  * Diagnostics: when the grade post fails, the answer carries a redacted description of why
  * (which step, Canvas's HTTP status, the start of its answer), and the session is kept so the
@@ -22,6 +24,7 @@ import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID, type GradeFailure, type TestA
 import { sessionDb }     from '../../db/sessionDb';
 import { logger }        from '../eventLogger';
 import { finishSession } from '../orchestrator/orchestratorService';
+import { deleteCompletion } from '../grade/completionService';
 import { CANVAS_MODE }   from '../../config/env';
 
 export class TestActivityError extends Error {
@@ -62,7 +65,7 @@ async function postGrade(session: any, passed: boolean, action: TestActivityActi
 }
 
 export async function performTestAction(
-  token: { sessionId: string; moduleId: string }, action: TestActivityAction,
+  token: { sessionId: string; moduleId: string; canvasUuid?: string }, action: TestActivityAction,
 ): Promise<TestActionResult> {
   // The token is signed, so its module is trustworthy even when the session is gone.
   if (token.moduleId !== TEST_LIFECYCLE_MODULE_ID) throw NOT_TEST();
@@ -75,6 +78,11 @@ export async function performTestAction(
   if (action === 'reset') {
     // Nothing to remove is fine: the session may already be finished.
     if (session) await sessionDb.deleteSession(session.sessionId);
+    // The completion record (task B3) goes too, so the next launch starts from nothing instead
+    // of showing "completed" or retrying a grade from an earlier test. Only the TEST activity's
+    // record, whatever the token says: this can never delete a real activity's record.
+    const learnerKey = session?.canvasUuid ?? token.canvasUuid;
+    if (learnerKey) await deleteCompletion(learnerKey, TEST_LIFECYCLE_MODULE_ID);
     return { ok: true, action };
   }
 

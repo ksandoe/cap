@@ -1,0 +1,233 @@
+/**
+ * completionRecord.test.ts — The B3 completion record and retry queue
+ * (docs/decisions/2026-11-launch-and-grade-return.md §9).
+ *
+ * Guarantees:
+ *   1. Every launch writes/refreshes an in-progress record with the posting
+ *      fields (line item address, raw sub, context id, return URL).
+ *   2. A completion writes the record as pending BEFORE the post is attempted,
+ *      then marks it posted on success — and the session is still deleted.
+ *   3. A failed post leaves the record failed with a reason code and an
+ *      incremented attempt count; the session is still deleted.
+ *   4. A launch with no line item item (course-navigation placement) records
+ *      gradeState 'none' — nothing to post is not an error.
+ *   5. The next launch retries an owed grade in the background and marks it
+ *      posted; a posted record is never retried.
+ *   6. The admin retry posts every owed grade once; the admin list never
+ *      returns the posting fields.
+ *
+ * Runs on an ephemeral port against the JSON-file store. No AWS, no Canvas.
+ */
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import type { Server } from 'http';
+
+const grade = vi.hoisted(() => ({ post: vi.fn(async (_s: any, _score: number) => {}) }));
+const badge = vi.hoisted(() => ({ issue: vi.fn(async (_s: any) => {}) }));
+vi.mock('../services/grade/gradeService', () => ({ postGradeToCanvas: grade.post }));
+vi.mock('../services/badge/badgeService',  () => ({ issueBadge: badge.issue }));
+
+process.env.USE_LOCAL_DB       = 'true';
+process.env.NODE_ENV           = 'production';
+process.env.SESSION_JWT_SECRET = 'completion-record-test-secret';
+process.env.CAP_LOCAL_DB_FILE  = path.join(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'cap-completion-test-')), 'db.json');
+process.env.CANVAS_MODE        = 'live';
+
+const MODULE = 'sim-sales-process';
+
+let server: Server;
+let api: {
+  createSession: (ctx: any) => Promise<{ sessionToken: string }>;
+  sessionDb: typeof import('../db/sessionDb')['sessionDb'];
+  completionDb: typeof import('../db/completionDb')['completionDb'];
+  finishSession: typeof import('../services/orchestrator/orchestratorService')['finishSession'];
+  retryAllPendingGrades: typeof import('../services/grade/completionService')['retryAllPendingGrades'];
+  listPendingGrades: typeof import('../services/grade/completionService')['listPendingGrades'];
+  recordRef: typeof import('../services/grade/completionService')['recordRef'];
+};
+
+beforeAll(async () => {
+  const { app }             = await import('../app');
+  const { seedLocalStore }  = await import('../db/localStore');
+  const { sessionDb }       = await import('../db/sessionDb');
+  const { completionDb }    = await import('../db/completionDb');
+  const orchestrator        = await import('../services/orchestrator/orchestratorService');
+  const completion          = await import('../services/grade/completionService');
+  seedLocalStore();
+  api = {
+    createSession: orchestrator.createSession as any, sessionDb, completionDb,
+    finishSession: orchestrator.finishSession,
+    retryAllPendingGrades: completion.retryAllPendingGrades,
+    listPendingGrades: completion.listPendingGrades,
+    recordRef: completion.recordRef,
+  };
+  server = app.listen(0);
+});
+
+afterAll(() => { server?.close(); });
+
+beforeEach(() => {
+  grade.post.mockReset().mockResolvedValue(undefined);
+  badge.issue.mockReset().mockResolvedValue(undefined);
+});
+
+let counter = 0;
+const launch = async (learner: string, over: Record<string, unknown> = {}) => {
+  const { sessionToken } = await api.createSession({
+    canvasUuid: learner, ltiContextId: 'ctx-1', ltiResourceLinkId: 'link-1',
+    agsEndpoint: 'https://canvas.example.test/lineitem/1',
+    lisResultSourcedId: 'lis-1', ltiSub: 'sub-1', moduleId: MODULE,
+    returnUrl: 'https://canvas.example.test/return',
+    ...over,
+  });
+  return sessionToken;
+};
+
+const record = (learner: string) =>
+  api.completionDb.get(learner, MODULE) as Promise<any>;
+
+/** The launch retry is fire-and-forget — poll until it lands. */
+const waitFor = async (fn: () => Promise<boolean>, ms = 3000) => {
+  const start = Date.now();
+  while (Date.now() - start < ms) {
+    if (await fn()) return;
+    await new Promise(r => setTimeout(r, 25));
+  }
+  throw new Error('waitFor timed out');
+};
+
+describe('launch records', () => {
+  it('writes an in-progress record with the posting fields', async () => {
+    const learner = `cr-launch-${++counter}`;
+    await launch(learner);
+    const rec = await record(learner);
+    expect(rec.status).toBe('in_progress');
+    expect(rec.attemptCount).toBe(1);
+    expect(rec.posting).toMatchObject({
+      lineItemUrl: 'https://canvas.example.test/lineitem/1',
+      ltiSub: 'sub-1', ltiContextId: 'ctx-1',
+      returnUrl: 'https://canvas.example.test/return',
+    });
+    expect(rec.ttl).toBeGreaterThan(Math.floor(Date.now() / 1000));
+  });
+});
+
+describe('completion records', () => {
+  it('marks posted on success and still deletes the session', async () => {
+    const learner = `cr-pass-${++counter}`;
+    const token = await launch(learner);
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    const session = await api.sessionDb.getSession(sessionId) as any;
+
+    const out = await api.finishSession(session, true);
+    expect(out.gradePosted).toBe(true);
+    expect(await api.sessionDb.getSession(sessionId)).toBeFalsy();
+
+    const rec = await record(learner);
+    expect(rec.status).toBe('completed');
+    expect(rec.gradeState).toBe('posted');
+    expect(rec.gradePostAttempts).toBe(1);
+    expect(rec.gradePostedAt).toBeTruthy();
+    expect(rec.lastResult).toEqual({ score: 1, badgeAwarded: true });
+    expect(rec.posting.lineItemUrl).toContain('lineitem');
+  });
+
+  it('leaves a retryable failed record when the post fails, and deletes the session', async () => {
+    const learner = `cr-fail-${++counter}`;
+    const token = await launch(learner);
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    const session = await api.sessionDb.getSession(sessionId) as any;
+
+    grade.post.mockRejectedValue(Object.assign(new Error('boom'), {
+      isAxiosError: true, response: { status: 503, data: 'upstream' },
+    }));
+    const out = await api.finishSession(session, false);
+    expect(out.gradePosted).toBe(false);
+    expect(await api.sessionDb.getSession(sessionId)).toBeFalsy();   // session still destroyed
+
+    const rec = await record(learner);
+    expect(rec.status).toBe('completed');
+    expect(rec.gradeState).toBe('failed');
+    expect(rec.gradePostAttempts).toBe(1);
+    expect(rec.gradeLastReason).toMatch(/503/);
+    expect(rec.lastResult.score).toBe(0);
+  });
+
+  it('records gradeState none when the launch carried no line item', async () => {
+    const learner = `cr-noline-${++counter}`;
+    const token = await launch(learner, { agsEndpoint: undefined });
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    const session = await api.sessionDb.getSession(sessionId) as any;
+
+    const out = await api.finishSession(session, true);
+    expect(out.gradePosted).toBe(true);           // stub path still "posts" — there is just no grade line
+    const rec = await record(learner);
+    expect(rec.gradeState).toBe('none');
+    expect(rec.status).toBe('completed');
+  });
+});
+
+describe('retry', () => {
+  it('the next launch retries an owed grade and marks it posted', async () => {
+    const learner = `cr-retry-${++counter}`;
+    const token = await launch(learner);
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    const session = await api.sessionDb.getSession(sessionId) as any;
+
+    grade.post.mockRejectedValueOnce(Object.assign(new Error('down'), {
+      isAxiosError: true, response: { status: 503, data: 'x' },
+    }));
+    await api.finishSession(session, true);
+    expect((await record(learner)).gradeState).toBe('failed');
+
+    grade.post.mockClear();                        // retry should call once more
+    await launch(learner);                         // same learner+module → noteLaunch retry
+    await waitFor(async () => (await record(learner)).gradeState === 'posted');
+
+    const rec = await record(learner);
+    expect(rec.gradePostAttempts).toBe(2);
+    expect(rec.gradePostedAt).toBeTruthy();
+    // The retry used the stored posting fields, not a live session.
+    expect(grade.post).toHaveBeenCalledTimes(1);
+    expect(grade.post.mock.calls[0][0].agsEndpoint).toBe('https://canvas.example.test/lineitem/1');
+    expect(grade.post.mock.calls[0][1]).toBe(1);
+  });
+
+  it('a posted record is not retried on the next launch', async () => {
+    const learner = `cr-noretry-${++counter}`;
+    const token = await launch(learner);
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    await api.finishSession(await api.sessionDb.getSession(sessionId) as any, true);
+    expect((await record(learner)).gradeState).toBe('posted');
+
+    grade.post.mockClear();
+    await launch(learner);
+    await new Promise(r => setTimeout(r, 100));
+    expect(grade.post).not.toHaveBeenCalled();
+  });
+
+  it('the admin retry posts every owed grade once and the list hides posting fields', async () => {
+    // One owed record (failed above pattern), one already posted.
+    const owing = `cr-admin-${++counter}`;
+    const token = await launch(owing);
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    grade.post.mockRejectedValueOnce(new Error('canvas down'));
+    await api.finishSession(await api.sessionDb.getSession(sessionId) as any, false);
+
+    const pending = await api.listPendingGrades();
+    const mine = pending.find((r: any) => r.recordRef === api.recordRef(owing, MODULE)) as any;
+    expect(mine).toBeTruthy();
+    expect(mine.posting).toBeUndefined();            // server-side only
+    expect(mine.learnerKey).toBeUndefined();         // the learner key never leaves the server either
+    expect(mine.gradeState).toBe('failed');
+
+    grade.post.mockClear();
+    const out = await api.retryAllPendingGrades();
+    expect(out.retried).toBeGreaterThanOrEqual(1);
+    expect(out.posted).toBeGreaterThanOrEqual(1);
+    expect((await record(owing)).gradeState).toBe('posted');
+  });
+});

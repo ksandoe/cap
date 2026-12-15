@@ -13,7 +13,7 @@ A placeholder activity for testing the **structure** (the Canvas launch, the lan
 | **Passed / completed** | Runs the real completion path: posts a score of **1.0**, ends the session | finished |
 | **Completed, not passed** | The same with a score of **0.0** | finished |
 | **In progress** | Marks the session as started | "In progress" |
-| **Complete reset** | Deletes the session, so the next click starts fresh | not started |
+| **Complete reset** | Deletes the session and the test activity's completion record (B3), so the next click starts fresh | not started |
 
 3. The tab **closes itself**. If the browser refuses (it only lets a script close a tab it opened), the page says so and asks you to close it.
 4. Exception: if the **grade post fails**, the tab stays open and shows why (see "When the grade post fails" below), because a failed post is the thing being tested.
@@ -66,4 +66,4 @@ The conversation is skipped here, so this does not exercise the model. Test the 
 - Code: `config/testActivity.ts` (the switch), `services/test/testActivityService.ts` (the four actions), `routes/testActivity.ts` (`POST /test-activity/:action`), `finishSession` in `orchestratorService.ts` (the completion tail shared with real completion), the test branch in `createSession`, and `TestActivityPage.tsx` with a redirect in `LaunchPage.tsx` on the frontend.
 - Tests: `tests/testActivity.test.ts`.
 - **Grade return is tested against the real dev Canvas with this activity** (Kent, 2026-11-29; see work package 6, Part B). The dev course has only Aliyah, David and Kent enrolled. With `CANVAS_MODE=live` set in the Lambda console, and once the grade client (task B4) exists, Passed and Completed not passed post to the real gradebook. Before B4, live mode only produces a failed post, which the page reports. Reset does not clear it: clear a test score in the Canvas gradebook.
-- When the completion record exists (work package 6, task B3), **reset must delete it too** and **pass / fail must write it**, so the landing page's "completed" state can be tested. Add both to `testActivityService.ts`.
+- The completion record (work package 6, task B3) is written by pass, fail and "Post the grade again" (they all run `finishSession`), and **reset deletes it**, for the test activity only, so the landing page's "completed" state can be tested from a clean start. Reset can delete it even after a successful pass has already ended the session, because the signed token names the learner.

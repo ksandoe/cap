@@ -883,5 +883,40 @@ export const localSimDb = {
   },
 };
 
+// ── completionDb ─────────────────────────────────────────────────────────────
+// Durable per-learner-per-activity records (B3). Keyed learnerKey+activityId,
+// same as the DynamoDB table's PK/SK.
+
+export const localCompletionDb = {
+  async get(learnerKey: string, activityId: string) {
+    return table('cap-completions')
+      .find(r => r.learnerKey === learnerKey && r.activityId === activityId) ?? null;
+  },
+  async put(record: Item) {
+    const t = table('cap-completions');
+    const i = t.findIndex(r => r.learnerKey === record.learnerKey && r.activityId === record.activityId);
+    if (i >= 0) t[i] = record; else t.push(record);
+    save();
+  },
+  async update(learnerKey: string, activityId: string, updates: Item) {
+    const t = table('cap-completions');
+    const i = t.findIndex(r => r.learnerKey === learnerKey && r.activityId === activityId);
+    if (i < 0) return;
+    t[i] = { ...t[i], ...updates };
+    save();
+  },
+  async delete(learnerKey: string, activityId: string) {
+    const t = table('cap-completions');
+    const i = t.findIndex(r => r.learnerKey === learnerKey && r.activityId === activityId);
+    if (i < 0) return;
+    t.splice(i, 1);
+    save();
+  },
+  async listNeedingGrade() {
+    return table('cap-completions')
+      .filter(r => r.gradeState === 'pending' || r.gradeState === 'failed');
+  },
+};
+
 export const LOCAL_DEMO_MODULE_ID = DEMO_MODULE_ID;
 export type { CheckinResponse };
