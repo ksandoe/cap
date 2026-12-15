@@ -58,6 +58,12 @@ Real Canvas addresses, client IDs, keys and learner identifiers never go in this
 | 29 | **The data in the table today is synthetic test data.** IRB approval has been received. Real transcripts never go to Claude or any outside AI tool; analysis is planned on synthetic data and run locally under the IRB protocol. | Decided | Kent, 2026-12 | Confirm the IRB protocol covers the extract format and storage. |
 | 30 | The Aurora research export (`POST /admin/research/export`) is a 501 stub. | Open | | |
 
+## 4a. Dependencies
+
+| # | What | Status | Where | What David should check |
+|---|---|---|---|---|
+| 31 | **GitHub reports 18 known vulnerabilities in the dependencies on `main`** (2 critical, 1 high, 15 moderate), as shown when pushing on 2026-12-15. They have not been triaged: which are in the deployed backend rather than in build or test tooling, and which are reachable. | **Open** | the repository's Dependabot alerts page (needs repository access) | Triage before launch; fix or accept each critical and high one with a reason. |
+
 ## 5. Before any real student launches
 
 This is the list of things that must be true. Items marked (K) are Kent's to do in the console; (A) are Aliyah's work packages; (D) are for David to approve.
@@ -72,3 +78,4 @@ This is the list of things that must be true. Items marked (K) are Kent's to do 
 8. The activity binding (A7) is designed and Mir's answers on course copies and the production path are recorded. (A, K)
 9. The GitGuardian alert raised against the repository is resolved (closed as a false positive, or the secret it names is rotated). (K)
 10. The extract tool's use, storage and access rules for real data are written down. (D)
+11. The critical and high dependency alerts (row 31) are fixed or accepted with a written reason. (K, A, D)
