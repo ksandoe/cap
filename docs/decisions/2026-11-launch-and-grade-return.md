@@ -141,3 +141,55 @@ Not in Mir's note and still to confirm against the real dev Canvas (the test act
 - What counts as passed, and whether a failed attempt posts 0.0 or nothing.
 - Retention period for the completion record.
 - Whether the landing page ships with the first version of grade return or just after it.
+
+## 9. B3 completion record — proposed data model (for David's review)
+
+**Status: proposal, not built.** David reviews this before code because it adds persistent per-learner data (work package B3). Basis: `wp6-orchestration-testing-costs.md` §4 B3, `orchestratorService.ts` (`completeSession`, `finishSession`, `createSession`), `sessionDb.ts`, `gradeService.ts` at `main`.
+
+### 9.1 Why a new table
+
+Sessions are deleted on completion on purpose (FERPA), and they carry a TTL measured in hours. Nothing keyed to the learner survives, so a failed grade post is currently unrecoverable (`finishSession` ignores the post result, then deletes the session — including the line item address and the raw `sub`). The completion record is the small durable exception: one item per learner per activity, kept long enough to retry a grade and to drive the landing page's status, then purged.
+
+**Proposal:** a new DynamoDB table (`cap-completions`, name TBD) accessed through a `completionDb.ts` module shaped like `sessionDb.ts`, with a `USE_LOCAL_DB` JSON-store fallback for local dev. Not a new item type inside `cap-sessions`: session records are deleted and TTL'd in hours; mixing durable records into that table invites exactly the leak the deletion prevents.
+
+### 9.2 Record shape
+
+One item per **learner × activity**. Key: `learnerKey` (PK) + `activityId` (SK) — the learner key is the same opaque HMAC-of-`iss`+`sub` the session already stores as `canvasUuid`, so no new identifier is introduced. Querying by learner lists all their activities; scanning finds pending grades for the admin view and retry sweep.
+
+| Field | Contents | Notes |
+|---|---|---|
+| `learnerKey` | opaque learner key (HMAC `iss`+`sub`) | already held server-side; never sent to a browser |
+| `activityId` | the resolved activity (today `moduleId`; after A7, the resource-link binding's activity) | B3 does not depend on custom parameters (Kent, 2026-12-03) |
+| `status` | `in_progress` \| `completed` | written at launch/resume and at completion; drives the landing page (B5) |
+| `attemptCount` | integer | carried over from the session's `attemptNumber` |
+| `lastResult` | `{ score, badgeAwarded }` of the latest completed attempt | `score` is the all-or-nothing 1.0/0.0 |
+| `gradeState` | `pending` \| `posted` \| `failed` \| `none` | `none` when the launch carried no line item (nav-link placement) — nothing to post is not an error (B0 finding) |
+| `gradePostAttempts` | integer | incremented on every post attempt |
+| `gradeLastReason` | short reason code (e.g. `TOKEN_FETCH_FAILED`, `HTTP_4xx`, `TIMEOUT`) | non-sensitive; never a raw error body or URL |
+| `gradePostedAt` | timestamp | set when `gradeState` becomes `posted` |
+| `posting` | `{ lineItemUrl, ltiSub, ltiContextId, returnUrl }` | everything B4 needs to post without the session; **server-side only — no endpoint returns `lineItemUrl`, `ltiSub` or `returnUrl` to any browser, admin included** |
+| `createdAt`, `updatedAt`, `completedAt` | timestamps | |
+| `ttl` | epoch seconds | purges at the agreed retention point (open question below) |
+
+### 9.3 Lifecycle
+
+- **Launch/resume** (`createSession`, both new and resume paths): upsert the record — `status: in_progress`, refresh `posting` fields from the launch context (a new launch may carry a different line item or return URL), carry `attemptCount` forward. This is also what lets the landing page say "in progress" before any completion.
+- **Completion** (`finishSession`, covering both `completeSession` and the lifecycle test activity): write the record as `status: completed`, `gradeState: pending` (or `none` if no line item), **before** attempting the post — so a crash mid-post still leaves a retryable record. Then attempt the grade post. Success → `posted` + `gradePostedAt`. Failure → stays `pending`, `gradePostAttempts` + 1, `gradeLastReason` set. The session is then deleted as today; badge issuance is unchanged.
+- **Retry on next launch:** when `createSession` resumes or creates a session for a learner+activity whose record is `pending`, kick off a grade-post retry asynchronously (never block the launch). A `posted`/`none` record is not retried.
+- **Admin retry:** an admin-only action lists `pending`/`failed` records and retries them. Kent must be able to see which grades are pending or failed — the admin view shows status, attempts, reason code and timestamps, but **not** `posting` (per the server-side-only rule above; if Kent needs the raw fields for debugging, that is a separate decision).
+- **Idempotency:** AGS treats a score POST for the same user and line item as an overwrite, so a retry cannot create a second score — "done when" is satisfied by only retrying while `gradeState !== 'posted'`. Worth confirming the overwrite behavior against the dev Canvas during B4 testing (already on the B4 checklist).
+
+### 9.4 What this does not do
+
+- Does not verify the launch — the line item address is stored unverified until A1 lands; B4 must still host-check it before posting (allowlist, per surprise 1 above).
+- Does not implement the actual AGS client — B4. B3 calls the existing `postGradeToCanvas` seam.
+- Does not schedule retries — a scheduled job needs infrastructure from Kent; launch-triggered + admin retry is the v1.
+- Does not touch research records (`evalDb`) — those stay de-identified; this record is operational, not research data.
+
+### 9.5 Open questions for David
+
+1. **Retention period.** Work-package default suggestion: until end of semester. Confirm, or align with whatever `evalDb` research records use.
+2. **New table vs. reuse.** Is a separate `cap-completions` table acceptable, or should durable per-learner state live somewhere else? Requires Kent to create the table and grant the function access (same pattern as `cap-sessions`).
+3. **`in_progress` staleness.** An interrupted session leaves `status: in_progress` until TTL — the landing page would say "in progress" for a dead session. Acceptable for v1, or should the record distinguish interrupted?
+4. **`gradeState: 'none'`** for launches without a line item — okay to add this fourth state, or prefer `gradeState` absent?
+5. **Raw `sub` and line item URL at rest.** These are new durable copies of values currently only in the session. Confirm the server-side-only handling is sufficient, or whether hashing/`sub`-only storage is preferred (note: `sub` is required verbatim for the AGS score POST — it cannot be hashed).
