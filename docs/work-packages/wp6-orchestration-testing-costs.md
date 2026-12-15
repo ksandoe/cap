@@ -30,7 +30,7 @@ Fine-tuning the screens of step 2 is not part of this package. Parand and Aliyah
 - **Secrets never go in the repository, in a pull request, in a chat, or in a screenshot.** That covers the Canvas client ID, deployment ID, the Canvas Dev address, the tool's private key, the OpenAI key and any other API key, and the learner-key secret. They live in `.env` files (never committed) and in the Lambda console.
 - **Do not read or write production data.** Local development uses `USE_LOCAL_DB=true`, a JSON file on your machine.
 - **Answer keys stay on the server.** Nothing a student's browser or an AI prompt can see may contain expected net values or exercise answers.
-- **Pull requests:** small, one topic each, with tests. Kent merges. **David reviews anything that changes identity, launch, privacy or what is stored.** `createSession` in `orchestratorService.ts` is also touched by the simulator work, so tell Kent before you edit it.
+- **Pull requests:** small, one topic each, with tests. Kent merges. **David reviews anything that changes identity, launch, privacy or what is stored.** When your pull request does, add or update the matching row in `docs/pre-launch-review-list.md` in the same pull request: that list is what David reads for the final review before launch. `createSession` in `orchestratorService.ts` is also touched by the simulator work, so tell Kent before you edit it.
 - **You do not deploy.** Kent and Devin do that. You prove your change locally and in the pull request.
 - Files in this repository use Windows line endings. Keep each file's endings as you find them.
 
@@ -128,6 +128,7 @@ Do these in order and stop where a decision is needed.
 - **Take the token address and the assertion's audience from Canvas, not from a tutorial.** A popular write-up of AGS (the dev.to article "How to send grades back to Canvas using AGS in 2026") hardcodes `canvas.instructure.com/login/oauth2/token`, and I believe the address for Canvas hosted by Instructure is different. **Mir confirmed the address on 2026-11-26** from Instructure's documentation: `https://sso.canvaslms.com/login/oauth2/token`, with the request fields `grant_type=client_credentials`, `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, `client_assertion` (the signed JWT) and `scope` (the score scope). He mentioned the school's own address with the same path as a possible alternative. Use the `sso` address, put it in configuration (never hardcode it, for example `LTI_TOKEN_URL`), and check what Canvas expects as the `aud` of the signed assertion (the same address is the likely answer). The same article is a fair orientation to the flow (it matches this task) but it cites no specification, never mentions verifying the launch, and says nothing about the return address or posting policy, so check each detail against the AGS specification.
 - Before sending anything, check that the line item address belongs to Canvas's own host, and refuse otherwise.
 - Post the score to the line item address with `/scores` added, as the specification describes. Use the score content type and the fields the specification requires. Confirm the path and the content type against the AGS specification rather than this document.
+- **Post only on a pass** (decided 2026-12-15). A failed attempt posts nothing; record on the completion record that nothing was posted because the attempt did not pass, so the admin view does not show it as a failed post. The lifecycle test activity's "Completed, not passed" button may still post 0.0 in the dev course, as a test tool.
 - Never swallow an error. Record a non-sensitive reason code on the completion record and in the log.
 **Done when:** tests against a fake Canvas cover a good post, an expired token, a refused post, a bad line item address and a network error, and a test student in the dev instance sees the right score in the gradebook.
 
@@ -238,7 +239,7 @@ The scripted student needs replies of realistic length. Use three scripts, short
 | 6 | Read access to the function's logs for Aliyah | Yes, read-only |
 | 7 | AGS or the scoped Canvas API (with Mir) | **Decided: AGS** (Kent, 2026-11-29). Kent will take it to Mir; B1 removed |
 | 8 | What counts as passed | Open |
-| 9 | Whether a failed attempt posts 0.0 or posts nothing. Posting nothing leaves the assignment ungraded until the student passes; scores can be overwritten, so a later pass replaces an earlier 0.0 either way | Post only on a pass, and decide with Parand how an unfinished assignment should look to the student |
+| 9 | Whether a failed attempt posts 0.0 or posts nothing. **Decided (Kent, 2026-12-15): post nothing; only a pass posts 1.0.** The assignment stays ungraded until the student passes. Still to decide with Parand: how an unfinished assignment should look to the student | Post only on a pass |
 | 10 | How long the completion record is kept (B3) | Until the end of the semester, with David's agreement |
 | 11 | Whether the landing page ships with the first grade-return version or just after it | Grade return first with the plain exit page, landing page second |
 
