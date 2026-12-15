@@ -138,7 +138,8 @@ Not in Mir's note and still to confirm against the real dev Canvas (the test act
 
 ## 8. Open decisions
 
-- What counts as passed, and whether a failed attempt posts 0.0 or nothing.
+- What counts as passed.
+- **Decided (Kent, 2026-12-15): a failed attempt posts nothing; only a pass posts 1.0.** The gradebook line stays empty until the student passes, and a later pass fills it. B4 records "not posted because not passed" on the completion record, so the admin view does not read it as a failure. Still to settle with Parand: how an unfinished assignment should look to the student.
 - Retention period for the completion record.
 - Whether the landing page ships with the first version of grade return or just after it.
 
