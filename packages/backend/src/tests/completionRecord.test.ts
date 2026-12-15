@@ -46,6 +46,7 @@ let api: {
   finishSession: typeof import('../services/orchestrator/orchestratorService')['finishSession'];
   retryAllPendingGrades: typeof import('../services/grade/completionService')['retryAllPendingGrades'];
   listPendingGrades: typeof import('../services/grade/completionService')['listPendingGrades'];
+  recordRef: typeof import('../services/grade/completionService')['recordRef'];
 };
 
 beforeAll(async () => {
@@ -61,6 +62,7 @@ beforeAll(async () => {
     finishSession: orchestrator.finishSession,
     retryAllPendingGrades: completion.retryAllPendingGrades,
     listPendingGrades: completion.listPendingGrades,
+    recordRef: completion.recordRef,
   };
   server = app.listen(0);
 });
@@ -216,9 +218,10 @@ describe('retry', () => {
     await api.finishSession(await api.sessionDb.getSession(sessionId) as any, false);
 
     const pending = await api.listPendingGrades();
-    const mine = pending.find((r: any) => r.learnerKey === owing) as any;
+    const mine = pending.find((r: any) => r.recordRef === api.recordRef(owing, MODULE)) as any;
     expect(mine).toBeTruthy();
     expect(mine.posting).toBeUndefined();            // server-side only
+    expect(mine.learnerKey).toBeUndefined();         // the learner key never leaves the server either
     expect(mine.gradeState).toBe('failed');
 
     grade.post.mockClear();

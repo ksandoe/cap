@@ -905,6 +905,13 @@ export const localCompletionDb = {
     t[i] = { ...t[i], ...updates };
     save();
   },
+  async delete(learnerKey: string, activityId: string) {
+    const t = table('cap-completions');
+    const i = t.findIndex(r => r.learnerKey === learnerKey && r.activityId === activityId);
+    if (i < 0) return;
+    t.splice(i, 1);
+    save();
+  },
   async listNeedingGrade() {
     return table('cap-completions')
       .filter(r => r.gradeState === 'pending' || r.gradeState === 'failed');

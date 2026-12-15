@@ -26,6 +26,7 @@
  * missing, behaviour degrades to what it was before B3 — the grade post still
  * runs inside finishSession.
  */
+import crypto from 'crypto';
 import { completionDb } from '../../db/completionDb';
 import { postGradeToCanvas } from './gradeService';
 import { describeGradeFailure } from './gradeDiagnostics';
@@ -39,6 +40,30 @@ const ttlIn = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
 const now  = () => new Date().toISOString();
 
 const KEY = (learnerKey: string, activityId: string) => ({ learnerKey, activityId });
+
+/**
+ * A short reference for one record, safe for logs and for the admin list. The learner key is
+ * the same pseudonym across every activity, so it must not leave the server: this is a hash
+ * of the key AND the activity, so it identifies one record, cannot be reversed, and cannot be
+ * matched against the same learner's record in another activity.
+ */
+export function recordRef(learnerKey: string, activityId: string): string {
+  return crypto.createHash('sha256').update(`${learnerKey}\u0000${activityId}`).digest('hex').slice(0, 12);
+}
+
+// How long a launch waits for an owed grade to be retried. Lambda freezes the function as soon
+// as the response is sent, so a retry started and left running ("fire and forget") can stall or
+// be dropped. The launch waits for it, but only this long, so a slow Canvas cannot hold it up.
+const RETRY_WAIT_MS = parseInt(process.env.GRADE_RETRY_WAIT_MS ?? '3000', 10);
+
+async function waitAtMost(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([work, new Promise<void>(resolve => { timer = setTimeout(resolve, ms); })]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /** The fields a grade post needs, captured from the session/launch. */
 function postingFrom(source: any) {
@@ -92,13 +117,16 @@ export async function noteLaunch(ctx: {
       });
     }
 
-    // Retry a grade owed from an earlier completed attempt. Fire-and-forget:
-    // the launch must not wait on Canvas.
+    // Retry a grade owed from an earlier completed attempt. The launch WAITS for it, for at
+    // most RETRY_WAIT_MS: on Lambda a retry left running after the response is sent can be
+    // frozen mid-way or dropped. A retry that is not finished in time stays owed (the record
+    // still says pending or failed) and is tried again on the next launch.
     const record = await completionDb.get(key.learnerKey, key.activityId) as any;
     if (record && (record.gradeState === 'pending' || record.gradeState === 'failed')
         && record.posting?.lineItemUrl && record.posting?.ltiSub) {
-      void retryGradePost(record).catch(err =>
-        logger.error(EVENTS.COMPLETION_RECORD_FAILED, { what: 'launch-retry', error: String(err) }));
+      await waitAtMost(retryGradePost(record).catch(err =>
+        logger.error(EVENTS.COMPLETION_RECORD_FAILED, { what: 'launch-retry', error: String(err) })),
+        RETRY_WAIT_MS);
     }
   }, 'noteLaunch');
 }
@@ -194,7 +222,7 @@ export async function retryGradePost(record: any): Promise<{ posted: boolean; re
       gradeState: 'posted', gradePostAttempts: attempts, gradePostedAt: now(),
       gradeLastReason: null, updatedAt: now(),
     }), 'retry-mark-posted');
-    logger.info(EVENTS.GRADE_RETRY, { learnerKey: record.learnerKey, activityId: record.activityId, posted: true });
+    logger.info(EVENTS.GRADE_RETRY, { recordRef: recordRef(record.learnerKey, record.activityId), activityId: record.activityId, posted: true });
     return { posted: true };
   } catch (err) {
     const failure = describeGradeFailure(err);
@@ -204,17 +232,29 @@ export async function retryGradePost(record: any): Promise<{ posted: boolean; re
       updatedAt: now(),
     }), 'retry-mark-failed');
     logger.warn(EVENTS.GRADE_RETRY, {
-      learnerKey: record.learnerKey, activityId: record.activityId, posted: false,
+      recordRef: recordRef(record.learnerKey, record.activityId), activityId: record.activityId, posted: false,
       reason: `${failure.step}${failure.status ? `:${failure.status}` : ''}`,
     });
     return { posted: false, reason: failure.step };
   }
 }
 
-/** Admin view: pending/failed records WITHOUT the posting fields (server-side only). */
+/**
+ * Admin view: pending/failed records WITHOUT the posting fields and WITHOUT the learner key
+ * (both server-side only). `recordRef` identifies a record in the list and in the logs.
+ */
 export async function listPendingGrades(): Promise<Record<string, unknown>[]> {
   const records = await completionDb.listNeedingGrade() as any[];
-  return records.map(({ posting: _p, ...rest }) => rest);
+  return records.map(({ posting: _p, learnerKey, ...rest }) =>
+    ({ recordRef: recordRef(learnerKey, rest.activityId), ...rest }));
+}
+
+/**
+ * Remove one record. Used only by the lifecycle test activity's reset, so a test can start
+ * from nothing; real records are never deleted by any route.
+ */
+export async function deleteCompletion(learnerKey: string, activityId: string): Promise<void> {
+  await safe(() => completionDb.delete(learnerKey, activityId), 'deleteCompletion');
 }
 
 /** Admin action: retry every owed grade, sequentially. Returns counts. */

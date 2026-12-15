@@ -19,7 +19,7 @@
  * localStore.ts so local dev works without AWS.
  */
 import {
-  GetCommand, PutCommand,
+  GetCommand, PutCommand, DeleteCommand,
   UpdateCommand, ScanCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { makeDocClient } from './ddbClient';
@@ -54,15 +54,28 @@ const ddbCompletionDb = {
     }));
   },
 
-  // Records that still owe Canvas a grade. Scan is fine at pilot scale —
-  // the table holds one item per learner per activity per semester.
+  /** Remove one record (the lifecycle test activity's reset). */
+  async delete(learnerKey: string, activityId: string) {
+    await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { learnerKey, activityId } }));
+  },
+
+  // Records that still owe Canvas a grade. Scan is fine at pilot scale, but it must read
+  // EVERY page: a scan returns at most about 1 MB and applies the filter afterwards, so one
+  // page would silently drop the owed grades beyond the first thousand or so records.
   async listNeedingGrade() {
-    const r = await ddb.send(new ScanCommand({
-      TableName: TABLE,
-      FilterExpression: 'gradeState = :pending OR gradeState = :failed',
-      ExpressionAttributeValues: { ':pending': 'pending', ':failed': 'failed' },
-    }));
-    return r.Items ?? [];
+    const items: Record<string, any>[] = [];
+    let startKey: Record<string, any> | undefined;
+    do {
+      const r = await ddb.send(new ScanCommand({
+        TableName: TABLE,
+        FilterExpression: 'gradeState = :pending OR gradeState = :failed',
+        ExpressionAttributeValues: { ':pending': 'pending', ':failed': 'failed' },
+        ExclusiveStartKey: startKey,
+      }));
+      items.push(...(r.Items ?? []));
+      startKey = r.LastEvaluatedKey;
+    } while (startKey);
+    return items;
   },
 };
 
