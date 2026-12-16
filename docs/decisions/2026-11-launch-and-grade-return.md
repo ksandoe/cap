@@ -123,10 +123,12 @@ Grade return is tested against the real dev Canvas, not only against a fake (Ken
 - With one root-level deployment, one `deployment_id` covers the whole dev instance. Production will need its own key, client ID and deployment (open question below).
 - `score` alone is enough to post a score to the grade line Canvas creates for the assignment. B4 does not need `lineitem` unless it must read or create grade lines.
 
-**Questions for Mir (to ask on the ticket; record the answers here):**
-1. When a course is copied, or an external tool assignment is re-created, does Canvas give it a new resource link ID, and does the launch also carry the earlier ID so a binding can follow the assignment?
-2. What is the production path (separate key, client ID and deployment) and the timing for Spring 2027?
-3. Does production get a separate deployment ID from the dev root-level one?
+**Questions for Mir, and what Kent has settled with her (reported by Kent, 2026-12-16):**
+1. *Course copies and re-created assignments.* **Answered:** a deployment in a new course gets a new resource link ID. **Decided:** at the start of each semester, staff map the new resource link IDs to activities (A7, option 1: an admin binds each one). Custom parameters may be requested later, not now. Not asked or answered, and not needed for this first version: whether the launch also carries the earlier ID.
+2. *Production path (separate key, client ID and deployment) and the timing for Spring 2027.* **Deferred** to a conversation with Mir when we are ready to move to production.
+3. *Whether production gets a separate deployment ID.* Mir's answer is yes, but the production questions wait (see below).
+
+**Priority (Kent, 2026-12-16).** The critical task now is to verify that CAP can post a grade to the Canvas gradebook (B4 against the dev instance). The production questions (key, deployment, timing, domain mapping) are addressed after that succeeds.
 
 **Token request for B4 (Mir's email, 2026-12-03; matches the endpoint she gave on 2026-11-26).** The grade client gets its access token with a `POST` to Canvas's shared token endpoint, `https://sso.canvaslms.com/login/oauth2/token`. Mir says the dev instance's own `/login/oauth2/token` address could also work; use the documented shared one unless it fails. The form body has four fields:
 - `grant_type=client_credentials`
