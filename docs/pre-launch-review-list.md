@@ -39,6 +39,17 @@ Real Canvas addresses, client IDs, keys and learner identifiers never go in this
 | 20 | **Testing grade return against the real dev Canvas** is acceptable because only Aliyah, David and Kent are enrolled there (Kent, 2026-11-29). It is never done against production. | Decided | `wp6` §4 | |
 | 21 | **The lifecycle test activity** (`TEST_ACTIVITY=on`, `LTI_DEFAULT_ACTIVITY_ID=lifecycle-test`) is switched on in dev. Its reset deletes only the test activity's own completion record. | In place; **must be off for real students** | `docs/lifecycle-test-activity.md` | Check the switch and the default activity before launch (section 5). |
 
+### 2a. B3 tested on the deployed function (2026-12-16, Kent)
+
+Run against the dev Canvas with the lifecycle test activity and `CANVAS_MODE=live`. Live mode still uses the unfinished grade code (placeholder token, posts to the line item address without `/scores`), so every post fails with `request:404` until B4 exists. That is expected and is what lets the failure path be tested.
+
+| # | What | Status | What David should check |
+|---|---|---|---|
+| 32 | **Confirmed on the live function:** a completion is recorded before the post; a failed post leaves `failed` with the reason code `request:404` (no page, address or body); reset deletes the record; a relaunch retries the owed grade and leaves `status: completed`; the TTL is set from the completion time. | In place, verified | Still to confirm: the other test user's record was untouched by the reset, and no `COMPLETION_RECORD_FAILED` in the logs. |
+| 33 | **A later failing attempt overwrites an owed pass.** A pass whose post failed was followed by a "not passed" completion; the record's `lastResult` became 0 and the owed 1.0 was lost. A failing completion also sets `gradeState: pending`, so a retry would post 0.0, against the decision that a failure posts nothing. | **Gap** (B4 design note) | Keep the owed score separate from the latest attempt's result, and make a failing completion mean "nothing to post" for real activities. Test: pass fails to post, then a fail, then a retry posts 1.0. |
+| 34 | **A repeat completion does not reset the grade cycle.** `gradePostAttempts` counts across all attempts, and a stale `gradePostedAt` from an earlier success stays on a later `failed` record. | **Gap** (small, with B4) | Reset the attempts and clear the posted time and reason when a new completion starts a new grade cycle. A "give up after N tries" rule would otherwise be wrong. |
+| 35 | **Retakes after a pass.** Does the product allow them, and which result should the record keep (the landing page will show it, B5)? | **Open** | |
+
 ## 3. Access, secrets and logging
 
 | # | What | Status | Where | What David should check |
