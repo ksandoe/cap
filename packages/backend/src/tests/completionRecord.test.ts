@@ -39,6 +39,7 @@ process.env.CANVAS_MODE        = 'live';
 const MODULE = 'sim-sales-process';
 
 let server: Server;
+let base: string;
 let api: {
   createSession: (ctx: any) => Promise<{ sessionToken: string }>;
   sessionDb: typeof import('../db/sessionDb')['sessionDb'];
@@ -47,6 +48,7 @@ let api: {
   retryAllPendingGrades: typeof import('../services/grade/completionService')['retryAllPendingGrades'];
   listPendingGrades: typeof import('../services/grade/completionService')['listPendingGrades'];
   recordRef: typeof import('../services/grade/completionService')['recordRef'];
+  issueSessionToken: (p: any) => Promise<string>;
 };
 
 beforeAll(async () => {
@@ -56,6 +58,7 @@ beforeAll(async () => {
   const { completionDb }    = await import('../db/completionDb');
   const orchestrator        = await import('../services/orchestrator/orchestratorService');
   const completion          = await import('../services/grade/completionService');
+  const { issueSessionToken } = await import('../services/identity/sessionToken');
   seedLocalStore();
   api = {
     createSession: orchestrator.createSession as any, sessionDb, completionDb,
@@ -63,8 +66,10 @@ beforeAll(async () => {
     retryAllPendingGrades: completion.retryAllPendingGrades,
     listPendingGrades: completion.listPendingGrades,
     recordRef: completion.recordRef,
+    issueSessionToken,
   };
   server = app.listen(0);
+  base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
 
 afterAll(() => { server?.close(); });
@@ -132,7 +137,9 @@ describe('completion records', () => {
     expect(rec.gradePostAttempts).toBe(1);
     expect(rec.gradePostedAt).toBeTruthy();
     expect(rec.lastResult).toEqual({ score: 1, badgeAwarded: true });
-    expect(rec.posting.lineItemUrl).toContain('lineitem');
+    // Posted is terminal — the posting secrets were scrubbed (see the
+    // 'scrubbing and status' describe for the dedicated checks).
+    expect(rec.posting?.lineItemUrl).toBeUndefined();
   });
 
   it('leaves a retryable failed record when the post fails, and deletes the session', async () => {
@@ -229,5 +236,85 @@ describe('retry', () => {
     expect(out.retried).toBeGreaterThanOrEqual(1);
     expect(out.posted).toBeGreaterThanOrEqual(1);
     expect((await record(owing)).gradeState).toBe('posted');
+    // Posted is terminal: the raw sub and line item address are gone.
+    const posted = await record(owing);
+    expect(posted.posting?.ltiSub).toBeUndefined();
+    expect(posted.posting?.lineItemUrl).toBeUndefined();
+  });
+});
+
+describe('scrubbing and status', () => {
+  it('a posted record keeps status completed and drops the posting secrets', async () => {
+    const learner = `cr-scrub-${++counter}`;
+    const token = await launch(learner);
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    await api.finishSession(await api.sessionDb.getSession(sessionId) as any, true);
+    const rec = await record(learner);
+    expect(rec.gradeState).toBe('posted');
+    expect(rec.status).toBe('completed');
+    expect(rec.posting?.ltiSub).toBeUndefined();
+    expect(rec.posting?.lineItemUrl).toBeUndefined();
+
+    // A relaunch must not flip status back or re-store the secrets.
+    await launch(learner);
+    const again = await record(learner);
+    expect(again.status).toBe('completed');
+    expect(again.posting?.ltiSub).toBeUndefined();
+    expect(again.posting?.lineItemUrl).toBeUndefined();
+  });
+
+  it('a none record scrubs the sub immediately', async () => {
+    const learner = `cr-scrubnone-${++counter}`;
+    const token = await launch(learner, { agsEndpoint: undefined });
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    await api.finishSession(await api.sessionDb.getSession(sessionId) as any, true);
+    const rec = await record(learner);
+    expect(rec.gradeState).toBe('none');
+    expect(rec.posting?.ltiSub).toBeUndefined();
+  });
+});
+
+describe('admin grade routes', () => {
+  const adminToken = () => api.issueSessionToken({
+    sessionId: 'admin_test', tempUserId: 'tester', moduleId: '',
+    currentPhase: 0, role: 'admin',
+  });
+  const instructorToken = () => api.issueSessionToken({
+    sessionId: 'inst_test', tempUserId: 'tester', moduleId: '',
+    currentPhase: 0, role: 'instructor',
+  });
+
+  it('reject non-admin and anonymous callers on both endpoints', async () => {
+    const student = await launch(`cr-admin-${++counter}`);   // a student token (no role)
+    for (const [method, path] of [['GET', '/admin/grades/pending'], ['POST', '/admin/grades/retry-pending']] as const) {
+      expect((await fetch(`${base}${path}`, { method })).status, `${method} anonymous`).toBe(401);
+      expect((await fetch(`${base}${path}`, { method, headers: { Authorization: `Bearer ${student}` } })).status,
+        `${method} student`).toBe(403);
+      expect((await fetch(`${base}${path}`, { method, headers: { Authorization: `Bearer ${await instructorToken()}` } })).status,
+        `${method} instructor`).toBe(403);
+    }
+  });
+
+  it('admin list never returns posting fields or the learner key', async () => {
+    const learner = `cr-adminview-${++counter}`;
+    const token = await launch(learner);
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    grade.post.mockRejectedValueOnce(new Error('down'));
+    await api.finishSession(await api.sessionDb.getSession(sessionId) as any, true);
+
+    const r = await fetch(`${base}/admin/grades/pending`, {
+      headers: { Authorization: `Bearer ${await adminToken()}` },
+    });
+    expect(r.status).toBe(200);
+    const body: any = await r.json();
+    const mine = body.pending.find((x: any) => x.activityId === MODULE);
+    expect(mine).toBeTruthy();
+    const raw = JSON.stringify(body);
+    expect(raw).not.toContain('sub-1');
+    expect(raw).not.toContain('lineitem');
+    expect(raw).not.toContain(learner);
+    expect(mine.posting).toBeUndefined();
+    expect(mine.learnerKey).toBeUndefined();
+    expect(mine.recordRef).toMatch(/^[0-9a-f]{12}$/);
   });
 });
