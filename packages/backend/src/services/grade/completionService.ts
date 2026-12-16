@@ -100,12 +100,18 @@ export async function noteLaunch(ctx: {
 
     const posting = postingFrom(ctx);
     if (existing) {
-      await completionDb.update(key.learnerKey, key.activityId, {
-        status: 'in_progress',
-        posting: { ...(existing.posting ?? {}), ...definedOnly(posting) },
+      const updates: Record<string, unknown> = {
+        // Once completed, a record stays completed — a relaunch is a new
+        // attempt in progress, but the durable record keeps its verdict.
+        status: existing.status === 'completed' ? 'completed' : 'in_progress',
         updatedAt: now(),
         ...(ctx.attemptNumber ? { attemptCount: ctx.attemptNumber } : {}),
-      });
+      };
+      // Refresh the posting fields only while a grade is owed — a posted or
+      // 'none' record must not pick the raw sub and line item address back up.
+      if (existing.gradeState === 'pending' || existing.gradeState === 'failed')
+        updates.posting = { ...(existing.posting ?? {}), ...definedOnly(posting) };
+      await completionDb.update(key.learnerKey, key.activityId, updates);
     } else {
       await completionDb.put({
         ...key,
@@ -137,6 +143,18 @@ function definedOnly(obj: Record<string, unknown>) {
 }
 
 /**
+ * Data minimization (Kent's review): once a grade is posted — or there was
+ * never a grade line to post — the raw sub and the line item address are no
+ * longer needed and are removed from the record. Anything still pending or
+ * failed keeps them, because a retry needs them.
+ */
+function scrubPosting(posting: any) {
+  if (!posting) return posting;
+  const { ltiSub: _sub, lineItemUrl: _url, ...rest } = posting;
+  return rest;
+}
+
+/**
  * Completion hook — call BEFORE the grade post is attempted. Writes the
  * durable record as pending (or 'none' when this launch had no grade line, as
  * on the course-navigation placement). If the post then fails, the record is
@@ -158,6 +176,9 @@ export async function recordCompletion(
       updatedAt:     now(),
       ttl:           ttlIn(RECORD_TTL_DAYS * 24 * 3600),
     };
+    // 'none' is terminal — there is no grade line, so the posting fields
+    // (raw sub especially) are not needed and are scrubbed immediately.
+    if (updates.gradeState === 'none') updates.posting = scrubPosting(updates.posting);
     if (session.attemptNumber) updates.attemptCount = session.attemptNumber;
     if (!existing) { updates.createdAt = now(); updates.gradePostAttempts = 0; }
 
@@ -192,6 +213,7 @@ export async function recordGradeOutcome(session: any, gradeError?: GradeFailure
         gradePostAttempts: attempts,
         gradePostedAt:     now(),
         gradeLastReason:   null,   // cleared on success
+        posting:           scrubPosting(existing.posting),
         updatedAt:         now(),
       });
     }
@@ -220,7 +242,7 @@ export async function retryGradePost(record: any): Promise<{ posted: boolean; re
     await postGradeToCanvas(pseudoSession, score);
     await safe(() => completionDb.update(key.learnerKey, key.activityId, {
       gradeState: 'posted', gradePostAttempts: attempts, gradePostedAt: now(),
-      gradeLastReason: null, updatedAt: now(),
+      gradeLastReason: null, posting: scrubPosting(record.posting), updatedAt: now(),
     }), 'retry-mark-posted');
     logger.info(EVENTS.GRADE_RETRY, { recordRef: recordRef(record.learnerKey, record.activityId), activityId: record.activityId, posted: true });
     return { posted: true };
