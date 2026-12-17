@@ -161,7 +161,7 @@ function scrubPosting(posting: any) {
  * already there to retry from.
  */
 export async function recordCompletion(
-  session: any, score: number, badgeAwarded: boolean,
+  session: any, score: number, badgeAwarded: boolean, willPost = badgeAwarded,
 ): Promise<void> {
   await safe(async () => {
     const key = KEY(session.canvasUuid, session.moduleId);
@@ -170,14 +170,17 @@ export async function recordCompletion(
     const updates: Record<string, unknown> = {
       status:        'completed',
       lastResult:    { score, badgeAwarded },
-      gradeState:    session.agsEndpoint ? 'pending' : 'none',
+      gradeState:    session.agsEndpoint && willPost ? 'pending' : 'none',
       posting:       { ...(existing?.posting ?? {}), ...definedOnly(postingFrom(session)) },
       completedAt:   now(),
       updatedAt:     now(),
       ttl:           ttlIn(RECORD_TTL_DAYS * 24 * 3600),
     };
-    // 'none' is terminal — there is no grade line, so the posting fields
-    // (raw sub especially) are not needed and are scrubbed immediately.
+    // A completed-but-not-passed attempt with a grade line posts nothing by
+    // policy — record WHY so the admin view doesn't read it as a failed post.
+    if (session.agsEndpoint && !willPost) updates.gradeLastReason = 'not_passed';
+    // 'none' is terminal — the posting fields (raw sub especially) are not
+    // needed and are scrubbed immediately.
     if (updates.gradeState === 'none') updates.posting = scrubPosting(updates.posting);
     if (session.attemptNumber) updates.attemptCount = session.attemptNumber;
     if (!existing) { updates.createdAt = now(); updates.gradePostAttempts = 0; }

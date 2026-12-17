@@ -446,21 +446,28 @@ export async function completeSession(req: Request, res: Response): Promise<void
  * `keepOnGradeFailure` (the lifecycle test activity only) leaves the session in place when the
  * grade post fails, so the post can be repeated without a new launch. Real completion still
  * deletes the session whatever happens; the durable record that fixes that is task B3.
+ * `postOnFail` (the lifecycle test activity only) posts the 0.0 anyway — real completion
+ * posts only on a pass (Kent, 2026-12-15), and a failed attempt records 'not_passed'.
  */
 export async function finishSession(
-  session: any, badgeAwarded: boolean, opts: { badge?: boolean; keepOnGradeFailure?: boolean } = {},
+  session: any, badgeAwarded: boolean, opts: { badge?: boolean; keepOnGradeFailure?: boolean; postOnFail?: boolean } = {},
 ): Promise<{ score: number; gradePosted: boolean; gradeError?: GradeFailure }> {
   const score = badgeAwarded ? 1.0 : 0.0;
   const issuingBadge = badgeAwarded && (opts.badge ?? true);
 
+  // Posting policy (Kent, 2026-12-15): a failed attempt posts nothing — the
+  // gradebook line stays empty until a pass. The lifecycle test activity is
+  // the exception (postOnFail): it may still post 0.0 in the dev course.
+  const willPost = score === 1.0 || (opts.postOnFail ?? false);
+
   // B3: write the durable completion record BEFORE the post is attempted, so
   // a crash or Canvas outage mid-post still leaves a retryable record. The
   // session is deleted below either way; the record is what survives.
-  await recordCompletion(session, score, badgeAwarded);
+  await recordCompletion(session, score, badgeAwarded, willPost);
 
   // Post-completion workflow (parallel where possible)
   const [grade] = await Promise.allSettled([
-    postGradeToCanvas(session, score),
+    willPost ? postGradeToCanvas(session, score) : Promise.resolve(),
     issuingBadge ? issueBadge(session) : Promise.resolve(),
   ]);
   const gradeError = grade.status === 'rejected' ? describeGradeFailure(grade.reason) : undefined;
@@ -478,7 +485,7 @@ export async function finishSession(
   // Destroy session record (FERPA — no persistent student data)
   await sessionDb.deleteSession(session.sessionId);
   logger.info(EVENTS.SESSION_COMPLETED, { sessionId: session.sessionId, score, badgeAwarded: issuingBadge });
-  return { score, gradePosted: !gradeError, ...(gradeError ? { gradeError } : {}) };
+  return { score, gradePosted: willPost && !gradeError, ...(gradeError ? { gradeError } : {}) };
 }
 
 export async function createRetry(req: Request, res: Response): Promise<void> {
