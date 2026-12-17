@@ -151,7 +151,7 @@ describe('completion records', () => {
     grade.post.mockRejectedValue(Object.assign(new Error('boom'), {
       isAxiosError: true, response: { status: 503, data: 'upstream' },
     }));
-    const out = await api.finishSession(session, false);
+    const out = await api.finishSession(session, true);   // a pass whose post fails
     expect(out.gradePosted).toBe(false);
     expect(await api.sessionDb.getSession(sessionId)).toBeFalsy();   // session still destroyed
 
@@ -160,7 +160,31 @@ describe('completion records', () => {
     expect(rec.gradeState).toBe('failed');
     expect(rec.gradePostAttempts).toBe(1);
     expect(rec.gradeLastReason).toMatch(/503/);
-    expect(rec.lastResult.score).toBe(0);
+    expect(rec.lastResult.score).toBe(1);
+  });
+
+  it('a failed attempt posts nothing and records not_passed, not a failed post', async () => {
+    // Decided (Kent, 2026-12-15): only a pass posts 1.0. A learner who did not
+    // pass has nothing owed — the record says why, and the admin list stays clean.
+    const learner = `cr-notpassed-${++counter}`;
+    const token = await launch(learner);
+    const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
+    const session = await api.sessionDb.getSession(sessionId) as any;
+
+    const out = await api.finishSession(session, false);
+    expect(out.gradePosted).toBe(false);
+    expect(grade.post).not.toHaveBeenCalled();
+    expect(await api.sessionDb.getSession(sessionId)).toBeFalsy();
+
+    const rec = await record(learner);
+    expect(rec.status).toBe('completed');
+    expect(rec.gradeState).toBe('none');
+    expect(rec.gradeLastReason).toBe('not_passed');
+    expect(rec.lastResult).toEqual({ score: 0, badgeAwarded: false });
+    // Nothing owed — the posting secrets were scrubbed, and the admin list is empty.
+    expect(rec.posting?.ltiSub).toBeUndefined();
+    const pending = await api.listPendingGrades();
+    expect(pending.find((r: any) => r.recordRef === api.recordRef(learner, MODULE))).toBeUndefined();
   });
 
   it('records gradeState none when the launch carried no line item', async () => {
@@ -222,7 +246,7 @@ describe('retry', () => {
     const token = await launch(owing);
     const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
     grade.post.mockRejectedValueOnce(new Error('canvas down'));
-    await api.finishSession(await api.sessionDb.getSession(sessionId) as any, false);
+    await api.finishSession(await api.sessionDb.getSession(sessionId) as any, true);
 
     const pending = await api.listPendingGrades();
     const mine = pending.find((r: any) => r.recordRef === api.recordRef(owing, MODULE)) as any;

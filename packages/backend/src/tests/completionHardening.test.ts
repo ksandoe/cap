@@ -120,7 +120,7 @@ describe('2. the learner key never leaves the server', () => {
     const learner = `ch-key-${++counter}`;
     const { claims } = await launch(learner);
     grade.post.mockRejectedValueOnce(failPost());
-    await api.finishSession(await sessionOf(claims), false);
+    await api.finishSession(await sessionOf(claims), true);   // a pass whose post fails
 
     const list = await api.completion.listPendingGrades();
     const mine = list.find((r: any) => r.recordRef === api.completion.recordRef(learner, REAL)) as any;
@@ -136,7 +136,7 @@ describe('2. the learner key never leaves the server', () => {
     const learner = `ch-log-${++counter}`;
     const { claims } = await launch(learner);
     grade.post.mockRejectedValueOnce(failPost());
-    await api.finishSession(await sessionOf(claims), false);
+    await api.finishSession(await sessionOf(claims), true);   // a pass whose post fails
 
     const logged = await captureLogs(async () => {
       grade.post.mockRejectedValueOnce(failPost(502));

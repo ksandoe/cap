@@ -56,7 +56,7 @@ async function postGrade(session: any, passed: boolean, action: TestActivityActi
   const started = Date.now();
   // The real completion tail, minus research and badge, keeping the session if the post fails.
   const { score, gradePosted, gradeError } =
-    await finishSession(session, passed, { badge: false, keepOnGradeFailure: true });
+    await finishSession(session, passed, { badge: false, keepOnGradeFailure: true, postOnFail: true });
   return {
     ok: true, action, score, gradePosted, simulated: CANVAS_MODE === 'stub',
     durationMs: Date.now() - started,
