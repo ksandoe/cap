@@ -196,3 +196,60 @@ One item per **learner × activity**. Key: `learnerKey` (PK) + `activityId` (SK)
 3. **`in_progress` staleness.** An interrupted session leaves `status: in_progress` until TTL — the landing page would say "in progress" for a dead session. Acceptable for v1, or should the record distinguish interrupted?
 4. **`gradeState: 'none'`** for launches without a line item — okay to add this fourth state, or prefer `gradeState` absent?
 5. **Raw `sub` and line item URL at rest.** These are new durable copies of values currently only in the session. Confirm the server-side-only handling is sufficient, or whether hashing/`sub`-only storage is preferred (note: `sub` is required verbatim for the AGS score POST — it cannot be hashed).
+
+## 10. A7 — choosing the activity by resource link (design note)
+
+**Status: design note, not built.** Work package A7. Basis: Kent's decision of 2026-12-03 (no custom parameters in the launch; the activity is chosen by the launch's resource link ID), Mir's dev-key configuration (§7a), and `ltiService.ts` (`resolveActivityId`, `handleLaunch`) at `main`.
+
+### 10.1 The problem
+
+Canvas launches every assignment to the same fixed target address with no custom parameters (B0 confirmed `customParamNames: []`). Today the activity comes from `LTI_DEFAULT_ACTIVITY_ID` — one value for the whole function, fine for testing, useless once a course has two activities. We need a way to answer, at launch time: *which activity does this resource link open?*
+
+### 10.2 What the launch gives us to key on — and what the spec actually guarantees
+
+From the launch token: `resource_link.id`, `context.id`, `deployment_id`, `iss`. The spec wording matters here, so quoting LTI 1.3 Core (§Resource link claim, 1EdTech):
+
+> `id` (REQUIRED). Opaque identifier for a placement of an LTI resource link within a context that MUST be a stable and locally unique to the `deployment_id`. **This value MUST change if the link is copied or exported from one system or context and imported into another system or context.**
+
+Two consequences:
+
+- **Mir's answer is now spec-mandated, not Canvas behavior:** a copied course gets new `resource_link.id`s. Staff will map IDs to activities at the start of each semester — that is inherent to LTI 1.3, not a Canvas quirk we can engineer around.
+- **"Locally unique to the `deployment_id`"** means the ID is unique within a deployment — the spec does *not* require it to be unique within a context, and the Advantage implementation guide goes further ("unique across the whole platform"). So `context.id` in the key is **redundant for uniqueness**. On the review question — does `context.id` mean every new course shell starts unbound and needs a fresh bind each semester? Yes, but the binding burden exists *with or without* `context.id`, because the spec forces new IDs on every copy. `context.id` adds zero extra work; it only guards against a platform that scopes IDs per context. Recommendation: keep the four-part tuple, treat `context.id` as belt-and-suspenders.
+
+### 10.3 The binding table and exact key shape
+
+Table `cap-activity-bindings` (Kent creates it; same pattern as `cap-completions`). Two attributes form the key:
+
+- **Partition key `platformKey`** (String) = `iss|deployment_id` — e.g. `https://canvas.instructure.com|23`. One platform+deployment per partition; lets an admin `Query` every binding for a deployment.
+- **Sort key `linkKey`** (String) = `context_id|resource_link_id` — e.g. `12345|a1b2…`. The four-part tuple becomes one item by concatenating with `|` separators; `iss`+`deployment_id` ride in the partition key.
+
+Item attributes: `activityId`, `createdAt`, `createdBy`, `note`, `updatedAt`/`updatedBy` (a re-bind overwrites `activityId` and stamps these — see §10.6).
+
+This is operational configuration, not learner data — no FERPA surface, no David review needed, but Kent creates the table. (Considered and rejected: deriving the binding from `lis_result_sourcedid` — that identifies a user's result cell for the assignment, not the activity — or from the line item URL, which is absent on non-assignment placements.)
+
+### 10.4 Who creates a binding — v1 is admin/script only
+
+Mir's answer settles the ordering: since every semester starts with unmapped IDs, **v1 is option 1 — an admin binds each link** (small admin action or seed script; there is one test assignment today). The "seen links" list is deferred.
+
+On the attack question for the deferred list: until A1 verifies launch tokens, anything written from launch claims is attacker-controlled text. A forged launch could spam the list with junk tuples, or — worse — a staff member might trust a listed tuple and bind it without checking Canvas. The damage is bounded (a binding only maps a link to an activity; a fake ID matches no real launch), but the list would be *untrusted hints*, not facts. **Safe order: build it only after A1**, when entries come from verified launches; until then, admins bind from what they see in Canvas's own assignment list.
+
+### 10.5 What a launch with no binding shows the student
+
+An unbound resource link resolves to **no activity**, and the launch is refused to a small "this activity is not available yet" page — not a 500, not the default activity. Refusing is the honest behavior: guessing an activity would grade the student against the wrong rubric.
+
+### 10.6 `LTI_DEFAULT_ACTIVITY_ID`, test assignment, and re-binds
+
+- **The default goes away entirely.** Resolution becomes: look up `(iss, deployment_id, context_id, resource_link_id)` → `activityId`; no row → unbound page. There is no fallback — that is the point of A4 folding in here. The lifecycle test assignment gets its binding the same way as everything else: an admin/script row pointing its dev `resource_link.id` at the test activity. Until that row exists, test launches hit the unbound page — so the binding row is a deploy prerequisite, documented alongside the table creation.
+- **Re-binding mid-flight:** allowed but flagged, not refused. If a link is re-bound from activity A to B after learners have started, their A records stay under A (keyed by `learnerKey`+`activityId`) and new launches resolve to B — students effectively restart. Refusing outright would strand a legitimately moved assignment; silently allowing hides a real mistake. The admin bind action should count existing completion records for the old `activityId` and require an explicit confirm when the count is non-zero. (Cheap to compute with the existing paginated scan pattern from B3.)
+
+### 10.7 Ordering constraints
+
+- **A1 before any launch-derived writes.** Binding *reads* can ship before A1 (a forged launch at worst resolves to a real activity — same risk as today's default). Anything that *writes* from launch claims waits for verification.
+- **B3 is unaffected:** the completion record stores whatever `moduleId` resolution produced; bindings just change how `moduleId` is chosen.
+- **A4 folds in:** "no binding" is the unknown-activity case.
+
+### 10.8 Open questions
+
+1. Table name confirmation and creation (Kent).
+2. Whether `context.id` earns its place in `linkKey` long-term, or gets dropped once we see real Canvas keys (recommendation above: keep it).
+3. Re-bind warning threshold — confirm "any records for old activity" is the right trigger, or whether in-progress-only should warn harder.
