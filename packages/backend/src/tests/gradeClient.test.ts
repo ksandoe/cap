@@ -25,8 +25,8 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import http from 'http';
 import type { AddressInfo } from 'net';
-import { calculateJwkThumbprint, createLocalJWKSet, decodeProtectedHeader,
-         exportJWK, exportPKCS8, generateKeyPair, jwtVerify } from 'jose';
+import { calculateJwkThumbprint, decodeProtectedHeader, exportJWK, exportPKCS8,
+         generateKeyPair, importJWK, jwtVerify } from 'jose';
 
 const CLIENT_ID = 'cap-test-client';
 
@@ -37,12 +37,13 @@ let tokenCalls = 0;
 let scoreCalls = 0;
 let lastScorePath = '';
 let scoreBehavior: 'ok' | '401-then-ok' | 'refused' = 'ok';
+let tokenBehavior: 'ok' | 'refused' = 'ok';
 let badAssertion: string | null = null;
 let lastAssertion: { header: any; claims: any } | null = null;
 
 let publicKeyJwk: any;
 let privateKeyPem: string;
-let jwks: ReturnType<typeof createLocalJWKSet>;
+let publicKey: Awaited<ReturnType<typeof importJWK>>;
 let canvas: http.Server;
 let canvasBase: string;
 
@@ -58,6 +59,10 @@ const TOKEN_PATH = '/login/oauth2/token';
 
 async function handleToken(req: http.IncomingMessage, res: http.ServerResponse) {
   tokenCalls++;
+  if (tokenBehavior === 'refused') {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ error: 'invalid_request', error_description: 'JSON::JWK::Set::KidNotFound' }));
+  }
   const fields = new URLSearchParams(await readBody(req));
   const problems: string[] = [];
   if (fields.get('grant_type') !== 'client_credentials') problems.push('grant_type');
@@ -73,7 +78,9 @@ async function handleToken(req: http.IncomingMessage, res: http.ServerResponse) 
   try {
     lastAssertion = {
       header: decodeProtectedHeader(assertion!),
-      claims: (await jwtVerify(assertion!, jwks, { audience: `${canvasBase}${TOKEN_PATH}` })).payload,
+      // Verify against the stored key directly — a kid the set doesn't know
+      // still gets tried, like Canvas may do with the one key it holds.
+      claims: (await jwtVerify(assertion!, publicKey, { audience: `${canvasBase}${TOKEN_PATH}` })).payload,
     };
   } catch (err) {
     badAssertion = String(err);
@@ -113,7 +120,7 @@ beforeAll(async () => {
   publicKeyJwk = await exportJWK(pair.publicKey);
   publicKeyJwk.kid = await calculateJwkThumbprint(publicKeyJwk);
   privateKeyPem = await exportPKCS8(pair.privateKey);
-  jwks = createLocalJWKSet({ keys: [publicKeyJwk] });
+  publicKey = await importJWK(publicKeyJwk);
 
   canvas = http.createServer((req, res) => {
     const path = req.url ? new URL(req.url, 'http://x').pathname : '';
@@ -132,6 +139,7 @@ beforeEach(() => {
   tokenCalls = 0;
   scoreCalls = 0;
   scoreBehavior = 'ok';
+  tokenBehavior = 'ok';
   badAssertion = null;
   lastAssertion = null;
   vi.resetModules();
@@ -140,6 +148,7 @@ beforeEach(() => {
   process.env.LTI_CLIENT_ID           = CLIENT_ID;
   process.env.LTI_TOKEN_URL           = `${canvasBase}${TOKEN_PATH}`;
   process.env.LTI_GRADE_HOST_ALLOWLIST = '127.0.0.1';
+  delete process.env.LTI_KEY_ID;
 });
 
 async function client() {
@@ -185,6 +194,42 @@ describe('a good post', () => {
     await postGradeToCanvas(session({ sessionId: 'sess-2' }), 1.0);
     expect(tokenCalls).toBe(1);
     expect(scoreCalls).toBe(2);
+  });
+});
+
+describe('the assertion kid', () => {
+  it('defaults to the public key thumbprint', async () => {
+    const { postGradeToCanvas } = await client();
+    await postGradeToCanvas(session(), 1.0);
+    expect(lastAssertion?.header.kid).toBe(publicKeyJwk.kid);
+  });
+
+  it('LTI_KEY_ID is sent verbatim', async () => {
+    process.env.LTI_KEY_ID = 'f6658d71-00fa-4c4c-946a-0aa88d73f191';
+    const { postGradeToCanvas } = await client();
+    await postGradeToCanvas(session(), 1.0);
+    expect(lastAssertion?.header.kid).toBe('f6658d71-00fa-4c4c-946a-0aa88d73f191');
+  });
+
+  it('LTI_KEY_ID=none omits the kid header entirely', async () => {
+    process.env.LTI_KEY_ID = 'none';
+    const { postGradeToCanvas } = await client();
+    await postGradeToCanvas(session(), 1.0);
+    expect(lastAssertion).toBeTruthy();
+    expect('kid' in (lastAssertion!.header ?? {})).toBe(false);
+  });
+
+  it('a token failure carries the kid that was sent', async () => {
+    tokenBehavior = 'refused';
+    process.env.LTI_KEY_ID = 'f6658d71-00fa-4c4c-946a-0aa88d73f191';
+    const { postGradeToCanvas } = await client();
+    await expect(postGradeToCanvas(session(), 1.0)).rejects.toMatchObject({
+      step: 'token', status: 400,
+      kid: 'f6658d71-00fa-4c4c-946a-0aa88d73f191',
+    });
+    const { describeGradeFailure } = await import('../services/grade/gradeDiagnostics');
+    expect(describeGradeFailure(await postGradeToCanvas(session(), 1.0).catch(e => e)).kid)
+      .toBe('f6658d71-00fa-4c4c-946a-0aa88d73f191');
   });
 });
 

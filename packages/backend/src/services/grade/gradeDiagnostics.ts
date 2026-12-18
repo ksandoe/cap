@@ -24,13 +24,15 @@ export class GradeError extends Error {
   readonly status?: number;
   readonly code?: string;
   readonly body?: unknown;
-  constructor(step: string, opts: { message?: string; status?: number; code?: string; body?: unknown } = {}) {
+  readonly kid?: string;
+  constructor(step: string, opts: { message?: string; status?: number; code?: string; body?: unknown; kid?: string } = {}) {
     super(opts.message ?? `Grade return failed at the "${step}" step`);
     this.name   = 'GradeError';
     this.step   = step;
     this.status = opts.status;
     this.code   = opts.code;
     this.body   = opts.body;
+    this.kid    = opts.kid;
   }
 }
 
@@ -72,5 +74,8 @@ export function describeGradeFailure(err: unknown): GradeFailure {
   if (typeof status === 'number') failure.status = status;
   if (code) failure.code = redact(code, 40);
   if (raw) failure.body = redact(raw, MAX_BODY);
+  // The kid is a public identifier — passed through unredacted so the test
+  // page shows exactly what was sent when Canvas answers KidNotFound.
+  if (isGradeError && typeof e.kid === 'string' && e.kid) failure.kid = e.kid;
   return failure;
 }
