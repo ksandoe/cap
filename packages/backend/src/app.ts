@@ -29,6 +29,7 @@ import { simRouter }        from './routes/sim';
 import { testActivityRouter } from './routes/testActivity';
 import { isTestActivityEnabled } from './config/testActivity';
 import { logger }           from './services/eventLogger';
+import { toolJwksHandler }   from './services/lti/toolKey';
 import { EVENTS }           from '@cap/shared';
 import { errorHandler }     from './middleware/errorHandler';
 import { requestLogger }    from './middleware/requestLogger';
@@ -74,10 +75,8 @@ app.use((req, res, next) => {
 
 // ── Public ────────────────────────────────────────────────────────────────────
 app.use('/lti', ltiRouter);
-app.get('/.well-known/jwks.json', (_req, res) => {
-  // TODO: serve platform JWKS for Canvas LTI JWT verification
-  res.json({ keys: [] });
-});
+// The tool's PUBLIC key, for Canvas's developer key (Public JWK URL). Public data only.
+app.get('/.well-known/jwks.json', toolJwksHandler);
 app.get('/health', (_req, res) => res.json({ ok: true, ts: new Date().toISOString() }));
 
 // Recipe image assets — public read (screenshots, no student data).
