@@ -48,6 +48,7 @@ Run against the dev Canvas with the lifecycle test activity and `CANVAS_MODE=liv
 | 32 | **Confirmed on the live function:** a completion is recorded before the post; a failed post leaves `failed` with the reason code `request:404` (no page, address or body); reset deletes the record; a relaunch retries the owed grade and leaves `status: completed`; the TTL is set from the completion time. | In place, verified | Still to confirm: the other test user's record was untouched by the reset, and no `COMPLETION_RECORD_FAILED` in the logs. |
 | 33 | **A later failing attempt overwrites an owed pass.** A pass whose post failed was followed by a "not passed" completion; the record's `lastResult` became 0 and the owed 1.0 was lost. A failing completion also sets `gradeState: pending`, so a retry would post 0.0, against the decision that a failure posts nothing. | **Gap** (B4 design note) | Keep the owed score separate from the latest attempt's result, and make a failing completion mean "nothing to post" for real activities. Test: pass fails to post, then a fail, then a retry posts 1.0. |
 | 34 | **A repeat completion does not reset the grade cycle.** `gradePostAttempts` counts across all attempts, and a stale `gradePostedAt` from an earlier success stays on a later `failed` record. | **Gap** (small, with B4) | Reset the attempts and clear the posted time and reason when a new completion starts a new grade cycle. A "give up after N tries" rule would otherwise be wrong. |
+| 37 | **First real grade post to the dev gradebook succeeded (2026-12-18).** The failure before it was the dev key's Public JWK URL pointing at CAP's empty placeholder key set; fixed by serving the real public key (PR 102). | In place, verified once | Check that production's key registration is exercised with a real call when it is made, and that the registered address is updated when the API moves to a custom domain. |
 | 35 | **Retakes after a pass.** Does the product allow them, and which result should the record keep (the landing page will show it, B5)? | **Open** | |
 
 ## 3. Access, secrets and logging
@@ -85,7 +86,7 @@ This is the list of things that must be true. Items marked (K) are Kent's to do 
 3. Production has its own function, role, Canvas key, deployment ID and secrets, and Aliyah has no deploy right there. (K, D)
 4. `cap/prod/app` secrets are rotated. Rotating the learner-key secret is decided first (row 7). (K)
 5. `TEST_ACTIVITY` is off and `LTI_DEFAULT_ACTIVITY_ID` is restored or removed in production. (K)
-6. `CANVAS_MODE=live` has been exercised against the dev Canvas, including a repeated post that overwrites rather than duplicates. (A, K)
+6. `CANVAS_MODE=live` has been exercised against the dev Canvas. The first post succeeded on 2026-12-18; a repeated post that overwrites rather than duplicates, and a real student enrolment (not the Test Student), are still to check. (A, K)
 7. The retention period for the completion record is agreed and the table's TTL is on. (D, K)
 8. The activity binding (A7) is designed and Mir's answers on course copies and the production path are recorded. (A, K)
 9. The GitGuardian alert raised against the repository is resolved (closed as a false positive, or the secret it names is rotated). (K)
