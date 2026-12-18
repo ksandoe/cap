@@ -125,7 +125,7 @@ export function TestActivityPage() {
           </strong>
           <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 13, margin: '8px 0', fontFamily: 'ui-monospace, Menlo, Consolas, monospace' }}>
 {`Step:    ${failure.gradeError.step}
-Status:  ${failure.gradeError.status ?? '(no answer from Canvas)'}${failure.gradeError.code ? `\nCode:    ${failure.gradeError.code}` : ''}
+Status:  ${failure.gradeError.status ?? '(no answer from Canvas)'}${failure.gradeError.code ? `\nCode:    ${failure.gradeError.code}` : ''}${failure.gradeError.step === 'token' ? `\nKid:     ${failure.gradeError.kid ?? '(none sent)'}` : ''}
 Message: ${failure.gradeError.message}${failure.gradeError.body ? `\nCanvas:  ${failure.gradeError.body}` : ''}`}
           </pre>
           <p style={{ fontSize: 13, color: '#555', margin: '0 0 10px' }}>

@@ -44,9 +44,9 @@ const ASSERTION_TTL_S   = 300;
 
 // ── signing key (cached: importing a PEM is not free) ───────────────────────
 
-let signingKeyPromise: Promise<{ key: KeyLike; kid: string }> | null = null;
+let signingKeyPromise: Promise<{ key: KeyLike; kid?: string }> | null = null;
 
-function signingKey(): Promise<{ key: KeyLike; kid: string }> {
+function signingKey(): Promise<{ key: KeyLike; kid?: string }> {
   if (!signingKeyPromise) {
     signingKeyPromise = (async () => {
       const pem = process.env.LTI_PRIVATE_KEY;
@@ -54,8 +54,11 @@ function signingKey(): Promise<{ key: KeyLike; kid: string }> {
       try {
         const key = await importPKCS8(pem, 'RS256');
         // The kid must match the public key registered on Canvas's developer key.
-        // LTI_KEY_ID wins; the JWK thumbprint is the deterministic fallback.
-        const kid = process.env.LTI_KEY_ID || (await calculateJwkThumbprint(await exportJWK(key)));
+        // LTI_KEY_ID wins ("none" sends no kid at all — an experiment tool while
+        // Mir confirms what Canvas stored); otherwise the JWK thumbprint.
+        const raw = process.env.LTI_KEY_ID;
+        const kid = raw === 'none' ? undefined
+          : raw || (await calculateJwkThumbprint(await exportJWK(key)));
         return { key, kid };
       } catch (err) {
         throw new GradeError('token', { message: 'The LTI private key could not be read' });
@@ -81,7 +84,7 @@ async function accessToken(forceRefresh = false): Promise<string> {
 
   const { key, kid } = await signingKey();
   const assertion = await new SignJWT({})
-    .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' })
+    .setProtectedHeader({ alg: 'RS256', ...(kid ? { kid } : {}), typ: 'JWT' })
     .setIssuer(clientId)
     .setSubject(clientId)
     .setAudience(url)
@@ -103,7 +106,9 @@ async function accessToken(forceRefresh = false): Promise<string> {
     });
   } catch (err) {
     const e = err as any;
-    throw new GradeError('token', { status: e?.response?.status, code: e?.code, body: e?.response?.data });
+    // kid is a public identifier — safe to carry so the test page can show
+    // what was actually sent when Canvas says KidNotFound.
+    throw new GradeError('token', { status: e?.response?.status, code: e?.code, body: e?.response?.data, kid });
   }
 
   const token = res.data?.access_token;

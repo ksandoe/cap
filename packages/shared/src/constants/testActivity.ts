@@ -28,4 +28,7 @@ export interface GradeFailure {
   message: string;
   /** The start of Canvas's answer, redacted. */
   body?: string;
+  /** The kid sent in the client-assertion header — a public identifier, shown
+   *  on token failures so what was sent is visible (e.g. KidNotFound). */
+  kid?: string;
 }
