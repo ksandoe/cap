@@ -17,6 +17,11 @@ Single Lambda function serves both Student App and Admin App.
 | /recipe/*  | Student or Admin JWT | Both apps  |
 | /admin/*   | Admin JWT + role | Admin App      |
 
+## The tool's public key address (for Canvas)
+`GET /.well-known/jwks.json` serves CAP's **public** key, derived from `LTI_PRIVATE_KEY`, with the `kid` from `LTI_KEY_ID` (or the key's thumbprint if unset; `none` publishes no kid). Canvas can use it as a developer key's **Public JWK URL**, so it fetches our key from here instead of holding a pasted copy; rotating the key then needs no re-registration. The address is the API address plus that path, so it changes when the API moves to a custom domain, and the developer key must then be updated.
+- Check it by opening the address in a browser: you should see one key with `kty`, `n`, `e`, `kid`, `alg` and `use` and nothing else. **503** means `LTI_PRIVATE_KEY` is missing or unreadable (deliberately not an empty key set, which made Canvas answer `KidNotFound`).
+- Canvas caches what it fetches; wait about ten minutes after a change before retesting.
+
 ## Environment variables
 
 **How they are managed today.**

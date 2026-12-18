@@ -30,7 +30,8 @@
  */
 import crypto from 'crypto';
 import axios from 'axios';
-import { calculateJwkThumbprint, exportJWK, importPKCS8, SignJWT, type KeyLike } from 'jose';
+import { importPKCS8, SignJWT, type KeyLike } from 'jose';
+import { publicJwkFromPrivatePem, resolveKid } from '../lti/toolKey';
 import { logger } from '../eventLogger';
 import { EVENTS } from '@cap/shared';
 import { CANVAS_MODE } from '../../config/env';
@@ -56,9 +57,7 @@ function signingKey(): Promise<{ key: KeyLike; kid?: string }> {
         // The kid must match the public key registered on Canvas's developer key.
         // LTI_KEY_ID wins ("none" sends no kid at all — an experiment tool while
         // Mir confirms what Canvas stored); otherwise the JWK thumbprint.
-        const raw = process.env.LTI_KEY_ID;
-        const kid = raw === 'none' ? undefined
-          : raw || (await calculateJwkThumbprint(await exportJWK(key)));
+        const kid = await resolveKid(publicJwkFromPrivatePem(pem));
         return { key, kid };
       } catch (err) {
         throw new GradeError('token', { message: 'The LTI private key could not be read' });
