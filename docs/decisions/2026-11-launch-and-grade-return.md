@@ -130,6 +130,16 @@ Grade return is tested against the real dev Canvas, not only against a fake (Ken
 
 **Priority (Kent, 2026-12-16).** The critical task now is to verify that CAP can post a grade to the Canvas gradebook (B4 against the dev instance). The production questions (key, deployment, timing, domain mapping) are addressed after that succeeds.
 
+**First real grade post to the dev gradebook (2026-12-18, reported by Kent).** B4 (PR 99) posted a grade to the Canvas dev course from the lifecycle test activity with `CANVAS_MODE=live`. Getting there took four failed attempts at the token step, all `invalid_request` / `JSON::JWK::Set::KidNotFound`:
+1. The first live post (before B4, 2026-12-16) failed with a Canvas "Page Not Found": the old stub posted to the line item address without `/scores` and with a placeholder token. That was the unfinished code, not Canvas.
+2. With B4 deployed, `KidNotFound` with the key's thumbprint as `kid`; then with the `kid` from the public key file (`LTI_KEY_ID`); then with no `kid` (`LTI_KEY_ID=none`, PR 101); then against the dev instance's own token address. None of these changed the error, which showed the `kid` was not the cause. Aliyah confirmed the private key in `cap/lti-dev` is the pair of the public key file.
+3. **Root cause:** the dev key in Canvas was registered with a **Public JWK URL**, the address of CAP's `/.well-known/jwks.json`, and that route was an empty placeholder (`{"keys":[]}`). Canvas fetched no key, so no `kid` could match. Mir found it ("no public keys at the JWK URL endpoint"). The first key JSON (2026-11-20) used `public_jwk_url`, and Mir's report of 2026-12-03 said the key configuration was being retained. Launches never use the tool's public key, so nothing failed until the first signed token request.
+4. **Fix:** PR 102 serves the tool's real public key at that address (derived from `LTI_PRIVATE_KEY`, public members only, with the same `kid` rule as the grade client; 503 rather than an empty set when no key is configured). After it was deployed and Canvas fetched the key again, the post succeeded.
+
+**Lessons.** An empty placeholder on a published address is worse than a 503, because the consumer reads it as "no key". A configuration that is not exercised until a later phase can hide a fault for weeks: check each registration (key, scopes, placements) with a real call when it is made. The address Mir registered is the API address, so it must be updated on the developer key when the API moves to a custom domain, and production needs its own registration.
+
+Still to check: the score in the gradebook for a real student enrolment (Aliyah or David) and not the Test Student, a repeated post overwriting rather than duplicating, and a failed attempt posting nothing on a real activity.
+
 **Token request for B4 (Mir's email, 2026-12-03; matches the endpoint she gave on 2026-11-26).** The grade client gets its access token with a `POST` to Canvas's shared token endpoint, `https://sso.canvaslms.com/login/oauth2/token`. Mir says the dev instance's own `/login/oauth2/token` address could also work; use the documented shared one unless it fails. The form body has four fields:
 - `grant_type=client_credentials`
 - `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`
