@@ -17,7 +17,9 @@ Three problems are easy to tangle: **which account is mine** (CAP's mapping answ
 - UCC provisions a **new instance each semester** with the pool accounts and preset passwords.
 - UCC has said it will provide a **test instance**. The date is not known.
 - UCC is affiliated with Chico State but independent. **Its own team conducts the security review.**
-- Not yet known: whether UCC will trust an identity provider run by CAP, whether a trust setup can survive or be scripted for the semester's new instance, whether the pool accounts can be made SSO-only, and concurrent login limits.
+- **UCC's model (Kent, 2026-12-19):** UCC stays out of user management. Its only recurring task is provisioning the instance once per semester. Faculty manage the pool of users themselves: allocating accounts, resetting passwords. UCC keeps the system secure by limiting what users can do through roles.
+- **UCC will trust CAP's identity provider pending its security review** (Kent).
+- Not yet known: whether the SAML trust can be part of UCC's per-semester provisioning, what administrative rights faculty hold on the instance (for example to change passwords in bulk), and what the security review needs and how long it takes.
 
 ## 3. Proposed design (plan B)
 
@@ -34,11 +36,16 @@ Three problems are easy to tangle: **which account is mine** (CAP's mapping answ
 - An issuing endpoint that requires an authenticated CAP session for an activity that needs live SAP, with an audit event for each issuance (never the assertion itself), a rate limit, and a switch to turn issuing off.
 - A **stable public address** for CAP's identity provider (its entity ID and certificate address). UCC will register it, so it should not be the API Gateway address. This makes the custom domain (see the domain plan) a prerequisite, not an extra.
 
-**What UCC would need to do** (to confirm with them): configure the instance as a SAML 2.0 service provider that trusts CAP's metadata and signing certificate; map the assertion's name to the SAP user; do this again, or have it carried over, for each semester's new instance; consider disabling password logon for the pool accounts; confirm that several sessions per user, or one per user, are allowed as the exercise needs; and allow framing if we want it (the existing request).
+**Who does what, under UCC's model.**
+- **UCC, once per semester, as part of provisioning:** configure the instance as a SAML 2.0 service provider that trusts CAP's metadata and signing certificate. This is a system-level setting, so it belongs to UCC's technical team, not to faculty. The key question is whether it can be part of the provisioning template, so it does not need a separate request each semester.
+- **Faculty, as they do today:** allocate and manage the pool accounts. The assertion's name is the SAP user name, so no mapping table is needed in SAP. If faculty hold the authorisation, they can also give every pool account a random, unknown password at the start of the semester, so that only the signed-in path works. That closes a gap that exists today: the preset passwords are known to faculty and may follow a pattern, so a student could sign in as another student's account.
+- **Roles are unchanged.** UCC's security rests on what each role may do. Plan B does not change roles or what a pool account can do.
+- **Framing (optional, either plan):** if we want the WebGUI in a frame beside the instructions, UCC adds our address to the allowed list (the existing request). A popup works without it.
+- **Concurrency** matters only if several students share an account (for example view-only hunt accounts). With one account per student it does not arise.
 
 ## 4. The fallback (plan A)
 
-If plan B is not ready or UCC will not trust CAP's identity provider, CAP **shows each student their account and initial password** on the activity page, so nothing has to be remembered or looked up. Its weakness is that CAP would then hold the preset passwords, which are shared credentials known to UCC. If used: UCC supplies the list privately, CAP stores it encrypted in a restricted store (not in the repository, logs, or any AI tool), reveals a password only to the student it is assigned to, logs each reveal, and purges the list at semester end. David reviews this before it is built. Plan A needs nothing from UCC and must be ready before the Spring 2027 pilot whatever happens to plan B.
+If plan B is not ready or UCC will not trust CAP's identity provider, CAP **shows each student their account and initial password** on the activity page, so nothing has to be remembered or looked up. Its weakness is that CAP would then hold the preset passwords, which are shared credentials known to UCC. If used: faculty supply the list (they already hold the preset passwords), CAP stores it encrypted in a restricted store (not in the repository, logs, or any AI tool), reveals a password only to the student it is assigned to, logs each reveal, and purges the list at semester end. David reviews this before it is built. Plan A needs nothing from UCC beyond the optional framing entry, and must be ready before the Spring 2027 pilot whatever happens to plan B. Resetting a forgotten password stays with faculty, as today; CAP only displays the account and initial password.
 
 ## 5. Why plan B puts weight on launch verification
 
@@ -54,17 +61,17 @@ CAP becomes a system that can create SAP logins. If a forged launch could pass, 
 
 ## 7. Open questions
 
-1. **UCC's trust decision (the gate):** will UCC's security team accept an identity provider run by CAP, or require its own or a standard service? What does their review need, and how long does it take?
-2. **Per-semester setup:** can the trust be kept or scripted when the instance is re-provisioned?
-3. **SSO-only accounts:** can the pool accounts be set to refuse password logon?
-4. **Concurrency:** how many simultaneous sessions per account are allowed?
-5. **Test instance:** when, and with which users and data?
-6. **Network:** can students reach the WebGUI from home, or only through a campus route? (The framing test in November suggests a browser can reach it.)
-7. **Retention and purge:** what does the semester reset do to accounts, so that CAP's mapping can be purged at the same time?
+1. **Per-semester setup (the main one):** can the SAML trust be part of UCC's provisioning template, so it carries into each semester's new instance without a separate request?
+2. **Faculty rights:** which administrative authorisations do faculty hold on the instance? In particular, can they change passwords for all pool accounts at once, to make the sign-in path the only one that works?
+3. **Security review:** what does UCC's team need from us, in what form, and how long does it take? (They have said they will trust CAP pending review.)
+4. **Test instance:** when, and with which users and data?
+5. **Network:** can students reach the WebGUI from home, or only through a campus route? (The framing test in November suggests a browser can reach it.)
+6. **Retention and purge:** what does the semester reset do to accounts, so that CAP's mapping can be purged at the same time?
+7. **Release support:** confirmation that S/4HANA 2023 FPS03 supports SAML 2.0 sign-in to the WebGUI as the design assumes.
 
 ## 8. Order of work
 
-1. Send UCC a short proposal and question list (flow, what the assertion carries, key handling, logging, fallback), written for their security review.
+1. Send UCC a short proposal and question list (flow, what the assertion carries, key handling, logging, fallback), written for their security review. Ask first whether the trust can be part of provisioning.
 2. Choose the custom domain and complete launch verification (A1).
 3. With the test instance, build and test the SAML flow against synthetic users.
 4. Build the allocation table and plan A in parallel, so the fallback is ready.
