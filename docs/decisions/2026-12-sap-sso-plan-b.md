@@ -61,17 +61,21 @@ CAP becomes a system that can create SAP logins. If a forged launch could pass, 
 
 ## 7. Open questions
 
-1. **Per-semester setup (the main one):** can the SAML trust be part of UCC's provisioning template, so it carries into each semester's new instance without a separate request?
-2. **Faculty rights:** which administrative authorisations do faculty hold on the instance? In particular, can they change passwords for all pool accounts at once, to make the sign-in path the only one that works?
-3. **Security review:** what does UCC's team need from us, in what form, and how long does it take? (They have said they will trust CAP pending review.)
-4. **Test instance:** when, and with which users and data?
-5. **Network:** can students reach the WebGUI from home, or only through a campus route? (The framing test in November suggests a browser can reach it.)
-6. **Retention and purge:** what does the semester reset do to accounts, so that CAP's mapping can be purged at the same time?
-7. **Release support:** confirmation that S/4HANA 2023 FPS03 supports SAML 2.0 sign-in to the WebGUI as the design assumes.
+**For UCC: one question.**
+
+1. **Release support:** does S/4HANA 2023 FPS03 support SAML 2.0 sign-in to the WebGUI as the design assumes?
+
+**Not questions for UCC (Kent, 2026-12-19):**
+
+- **Test instance:** UCC has already said it will provide one. A request already granted, not a question.
+- **Security review:** what it needs and how long it takes is up to UCC. We do not prompt them; we answer what they ask.
+- **Faculty rights, network reach from home, and the semester reset:** Kent can answer these from his own experience of the instance. Record the answers here when they matter (the reset behaviour decides when CAP purges its account mapping; faculty rights decide whether the random-password step below is possible).
+
+**A request in the proposal, not a question:** that the SAML trust be part of UCC's provisioning template, so it carries into each semester's new instance. If UCC declines, the trust is set up once per semester as a separate step.
 
 ## 8. Order of work
 
-1. Send UCC a short proposal and question list (flow, what the assertion carries, key handling, logging, fallback), written for their security review. Ask first whether the trust can be part of provisioning.
+1. Send UCC a short proposal (flow, what the assertion carries, key handling, logging, fallback), written for their security review, with the one question in section 7 and the request that the trust be part of provisioning.
 2. Choose the custom domain and complete launch verification (A1).
 3. With the test instance, build and test the SAML flow against synthetic users.
 4. Build the allocation table and plan A in parallel, so the fallback is ready.
