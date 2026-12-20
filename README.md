@@ -21,10 +21,10 @@ npm run dev               # starts all three on their respective ports
 
 Then open http://localhost:3000 and click **Launch demo** — the dev landing
 page simulates the Canvas LTI launch. The Admin App runs at
-http://localhost:3002/admin-app/ and signs in with an emailed one-time code:
-enter one of the seeded local addresses (`cap@cap.local` holds all four roles;
-`admin@`, `instructor@`, `researcher@` and `author@cap.local` hold one each) and
-read the code from the backend console (the local mailer prints it). Each person
+http://localhost:3002/admin-app/ and signs in by choosing a seeded
+person (`cap@cap.local` holds all four roles; `admin@`, `instructor@`,
+`researcher@` and `author@cap.local` hold one each). Deployed, the admin app signs
+in with Amazon Cognito instead; local development needs no Cognito. Each person
 has their own account with one or more roles; an admin manages them under
 Administration → Accounts & roles. Admin is platform-only and does not include
 the other three roles (`docs/decisions/2026-12-admin-roles.md`).

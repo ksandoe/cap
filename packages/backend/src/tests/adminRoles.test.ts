@@ -82,7 +82,7 @@ const MATRIX: Record<string, Role[]> = {
 };
 
 /** Routes open to every signed-in, active account, or to nobody signed in (sign-in itself). */
-const NOT_ROLE_GATED = new Set(['GET /admin/me', 'POST /admin/auth/request-code', 'POST /admin/auth/verify-code']);
+const NOT_ROLE_GATED = new Set(['GET /admin/me', 'GET /admin/auth/config', 'POST /admin/auth/cognito', 'POST /admin/auth/dev']);
 
 const concrete = (p: string) => p.replace(':email', 'nobody@cap.local').replace(/:\w+/g, 'x1');
 

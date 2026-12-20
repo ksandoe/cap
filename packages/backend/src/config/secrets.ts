@@ -6,7 +6,7 @@
  *
  *   SESSION_JWT_SECRET  signs every student session token
  *   LEARNER_KEY_SECRET  derives each student's permanent ID
- *   ADMIN_JWT_SECRET    signs every admin token and keys the admin sign-in codes (its own
+ *   ADMIN_JWT_SECRET    signs every admin token (its own
  *                       secret: the student function never holds it, so it cannot verify or
  *                       issue an admin token)
  *

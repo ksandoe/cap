@@ -72,7 +72,7 @@ export function AccountsPage() {
   const add = () => run(async () => {
     await adminApi.admin.accounts.create(newEmail, newRoles);
     setNewEmail(''); setNewRoles([]);
-  }, 'Account added. They can sign in now with an emailed code.');
+  }, 'Account added. They can sign in once they have a Cognito user for this address (created in the Cognito console).');
 
   if (loadErr) return <p style={{ color: '#8B2500' }}>Could not load accounts: {loadErr}</p>;
   if (!rows) return <p style={{ color: '#888' }}>Loading…</p>;
@@ -81,7 +81,7 @@ export function AccountsPage() {
     <div>
       <h2 style={{ color: '#1e6b34', marginBottom: 4 }}>Accounts &amp; roles</h2>
       <p style={{ color: '#888', fontSize: 14, marginBottom: 20 }}>
-        Each person signs in with their own email. A person may hold several roles; none includes another. Changes
+        Each person signs in with their own email, through Cognito; the address here must match their Cognito user. A person may hold several roles; none includes another. Changes
         apply on their next click, without signing out.
       </p>
       {msg && (

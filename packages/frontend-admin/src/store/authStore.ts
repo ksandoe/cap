@@ -2,7 +2,7 @@
  * authStore.ts — Admin App authentication state (Zustand, in-memory).
  *
  * Holds the signed-in person's token, email and roles. Not persisted: the person signs in again
- * after a refresh (an emailed code, see LoginPage). The roles shown here only decide what the
+ * after a refresh (through Cognito, see LoginPage). The roles shown here only decide what the
  * navigation offers; the server reads the person's account on every request and is the only
  * thing that actually enforces them.
  *

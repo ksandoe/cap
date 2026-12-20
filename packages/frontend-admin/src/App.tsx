@@ -2,11 +2,12 @@
  * App.tsx — Admin App top-level routing
  *
  * The Admin App is a role-gated, directly-accessed application.
- * It is NOT launched via LTI. A person signs in with their email and a
- * one-time code sent to it; their account holds one or more roles.
+ * It is NOT launched via LTI. A person signs in through
+ * Amazon Cognito; their account holds one or more roles.
  *
  * Route structure:
- *   /login                    — Login / SSO redirect
+ *   /login                    — Sign in (Cognito, or the seeded people locally)
+ *   /auth/callback            — where Cognito sends the person back
  *   /author/*                 — Domain expert: recipe authoring
  *   /instructor/*             — Instructor: module dashboards, transcripts
  *   /researcher/*             — Researcher: de-identified data browser
@@ -18,6 +19,7 @@
  */
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { LoginPage }        from './pages/LoginPage';
+import { AuthCallbackPage } from './pages/AuthCallbackPage';
 import { DashboardPage }    from './pages/DashboardPage';
 import { AuthorLayout }     from './pages/author/AuthorLayout';
 import { InstructorLayout } from './pages/instructor/InstructorLayout';
@@ -29,6 +31,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
       <Route element={<RequireAuth roles={['author']} />}>
         <Route path="/author/*"     element={<AuthorLayout />} />

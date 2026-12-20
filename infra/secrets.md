@@ -72,7 +72,7 @@ One secret is one permission boundary: whoever can read any of it reads all of i
 ## Moving the values, one at a time
 Delete one sensitive variable from the function (Environment variables, Edit), then test. The log line moves that name from "also set as environment variables" to "from ...". Suggested order, easiest to check first:
 1. `OPENAI_API_KEY`: test a check-in or conversation.
-2. (There is no admin passkey any more; admin sign-in uses emailed codes and needs no secret beyond `ADMIN_JWT_SECRET`.)
+2. (There is no admin passkey any more; admin sign-in uses Cognito, whose settings are not secrets, and needs no secret beyond `ADMIN_JWT_SECRET`.)
 3. `SESSION_JWT_SECRET`: everyone is signed out (harmless now); launch from Canvas again.
 4. `LEARNER_KEY_SECRET` last: relaunch as the same Canvas test user and confirm the saved session still resumes. A fresh, empty session means the value in the secret differs from the old one: put the variable back and fix the secret.
 

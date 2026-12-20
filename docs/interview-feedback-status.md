@@ -53,7 +53,7 @@ platform settings)
 
 - **Canvas LTI + grade return** — launch endpoints exist but remain stubbed (the grade column is simulated locally). Your suggestion that the instructor review/confirm the grade rather than auto-posting is the planned model; real LTI testing is the next integration milestone.
 - **Maintenance plan** — noted as a beyond-pilot requirement.
-- **Admin auth** — individual accounts with four roles (admin, instructor, researcher, author) and an emailed one-time code replaced the shared passkey on 2026-12-20 (`docs/decisions/2026-12-admin-roles.md`); a second factor or campus single sign-on is a later step.
+- **Admin auth** — individual accounts with four roles (admin, instructor, researcher, author) and Amazon Cognito sign-in replaced the shared passkey on 2026-12-20 (`docs/decisions/2026-12-admin-roles.md`); requiring MFA is a Cognito pool setting (pre-launch row 42); campus single sign-on is a later step.
 
 ---
 

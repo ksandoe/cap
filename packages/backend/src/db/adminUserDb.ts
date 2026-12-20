@@ -4,11 +4,9 @@
  * PK: email (lower-case). The table (DYNAMODB_TABLE_ADMIN_USERS, default cap-admin-users) is
  * read and written only by the ADMIN function; the student function has no use for it.
  *
- * An item holds the person's roles and whether the account is active. It also holds the state of
- * their one pending sign-in code (a keyed hash, never the code itself, with an expiry and a
- * count of wrong tries). Those fields live on the item, not in a table of their own, so a code
- * can only exist for a person who has an account, and nothing is stored for an unknown address.
- * No route returns the code fields (see accountService.toPublic).
+ * An item holds the person's roles and whether the account is active. WHO a person is comes from
+ * Amazon Cognito (services/identity/cognito.ts); WHAT they may do comes from here, read on every
+ * request, so removing a role or disabling an account works at once.
  *
  * When USE_LOCAL_DB=true this delegates to the JSON-file store in localStore.ts.
  */
@@ -27,28 +25,14 @@ export interface AdminUser {
   updatedAt?:    string;
   updatedBy?:    string;
   lastSignInAt?: string;
-  // The pending sign-in code. Never returned by any route.
-  codeHash?:      string;
-  codeExpiresAt?: number;   // epoch ms
-  codeSentAt?:    number;   // epoch ms
-  codeAttempts?:  number;
-}
-
-/** What an update may do. Every update also requires that the account exists. */
-export interface AdminUserPatch {
-  set?:    Partial<AdminUser>;
-  remove?: (keyof AdminUser)[];
-  add?:    { codeAttempts?: number };
-  /** Apply only if these fields still hold these values (used to spend a code exactly once). */
-  onlyIf?: Partial<AdminUser>;
 }
 
 export interface AdminUserStore {
   get(email: string): Promise<AdminUser | null>;
   /** Create; returns false (and changes nothing) if the address already has an account. */
   create(user: AdminUser): Promise<boolean>;
-  /** Returns the updated account, or null if it does not exist or `onlyIf` no longer holds. */
-  update(email: string, patch: AdminUserPatch): Promise<AdminUser | null>;
+  /** Change fields of an existing account; returns the updated account, or null if there is none. */
+  update(email: string, patch: { set: Partial<AdminUser> }): Promise<AdminUser | null>;
   list(): Promise<AdminUser[]>;
 }
 
@@ -73,32 +57,16 @@ const ddbAdminUserDb: AdminUserStore = {
     }
   },
 
-  async update(email, patch) {
-    const names:  Record<string, string> = {};
-    const values: Record<string, unknown> = {};
-    const sets: string[] = [], removes: string[] = [], adds: string[] = [], conds = ['attribute_exists(email)'];
-    for (const [k, v] of Object.entries(patch.set ?? {})) {
-      names[`#s_${k}`] = k; values[`:s_${k}`] = v; sets.push(`#s_${k} = :s_${k}`);
-    }
-    for (const k of patch.remove ?? []) { names[`#r_${k}`] = k; removes.push(`#r_${k}`); }
-    for (const [k, v] of Object.entries(patch.add ?? {})) {
-      names[`#a_${k}`] = k; values[`:a_${k}`] = v; adds.push(`#a_${k} :a_${k}`);
-    }
-    for (const [k, v] of Object.entries(patch.onlyIf ?? {})) {
-      names[`#c_${k}`] = k; values[`:c_${k}`] = v; conds.push(`#c_${k} = :c_${k}`);
-    }
-    const expr = [
-      sets.length    ? `SET ${sets.join(', ')}`       : '',
-      removes.length ? `REMOVE ${removes.join(', ')}` : '',
-      adds.length    ? `ADD ${adds.join(', ')}`       : '',
-    ].filter(Boolean).join(' ');
+  async update(email, { set }) {
+    const keys = Object.keys(set);
+    if (!keys.length) return this.get(email);
     try {
       const r = await ddb.send(new UpdateCommand({
         TableName: TABLE, Key: { email },
-        UpdateExpression: expr,
-        ConditionExpression: conds.join(' AND '),
-        ExpressionAttributeNames: names,
-        ...(Object.keys(values).length ? { ExpressionAttributeValues: values } : {}),
+        UpdateExpression: 'SET ' + keys.map(k => `#${k} = :${k}`).join(', '),
+        ConditionExpression: 'attribute_exists(email)',
+        ExpressionAttributeNames:  Object.fromEntries(keys.map(k => [`#${k}`, k])),
+        ExpressionAttributeValues: Object.fromEntries(keys.map(k => [`:${k}`, (set as any)[k]])),
         ReturnValues: 'ALL_NEW',
       }));
       return (r.Attributes as AdminUser | undefined) ?? null;

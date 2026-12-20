@@ -10,6 +10,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore, holdsAny } from '../../store/authStore';
 import { SECTIONS, Section } from '../../config/sections';
 import { SoonTag } from '../PlannedPage';
+import { signOutEverywhere } from '../../services/cognito';
 import { APP_VERSION } from '@cap/shared';
 
 function NavMenu({ section }: { section: Section }) {
@@ -49,9 +50,12 @@ export function AppShell({ children }: Props) {
   const { roles, displayName, clearAuth } = useAuthStore();
   const navigate = useNavigate();
 
-  function handleLogout() {
+  async function handleLogout() {
     clearAuth();
-    navigate('/login');
+    // Cognito keeps its own sign-in; end it too, so the next person on this computer is asked.
+    const next = await signOutEverywhere();
+    if (next.startsWith(window.location.origin + import.meta.env.BASE_URL)) navigate('/login');
+    else window.location.assign(next);
   }
 
   // A person sees the sections of the roles they hold, and no others.

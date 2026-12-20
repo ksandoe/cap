@@ -43,7 +43,6 @@ const REAL_C = 'c'.repeat(40);
 const deployed = (extra: Record<string, string> = {}): NodeJS.ProcessEnv =>
   ({ USE_LOCAL_DB: 'false', ...extra }) as NodeJS.ProcessEnv;
 
-let mailer: typeof import('../services/email/mailer');
 type Api = {
   buildApp: typeof import('../appBuilder')['buildApp'];
   mountStudentRoutes: typeof import('../studentRoutes')['mountStudentRoutes'];
@@ -71,7 +70,6 @@ beforeAll(async () => {
   const st = await import('../services/identity/sessionToken');
   const at = await import('../services/identity/adminToken');
   const sec = await import('../config/secrets');
-  mailer = await import('../services/email/mailer');
   const { seedLocalStore } = await import('../db/localStore');
   seedLocalStore();
   api = {
@@ -212,25 +210,18 @@ describe('what each function answers', () => {
     expect((await get(adminBase, '/health')).status).toBe(200);
   });
 
-  it('the admin function signs a person in with an emailed code, and the token it issues is an admin token only', async () => {
-    const sent = new Map<string, string>();
-    mailer.setMailerForTests({ configured: () => true, send: async m => { sent.set(m.to, m.text); } });
-    try {
-      const post = (p: string, body: object) => fetch(adminBase + p, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      expect((await post('/admin/auth/request-code', { email: 'Author@Cap.local ' })).status).toBe(200);
-      const code = /is (\d{6})\./.exec(sent.get('author@cap.local') ?? '')?.[1];
-      expect(code).toBeTruthy();
-      const login = await post('/admin/auth/verify-code', { email: 'author@cap.local', code });
-      expect(login.status).toBe(200);
-      const { token, roles, email } = await login.json() as any;
-      expect(email).toBe('author@cap.local');
-      expect(roles).toEqual(['author']);
-      await expect(api.verifyAdminToken(token)).resolves.toMatchObject({ email: 'author@cap.local' });
-      await expect(api.verifySessionToken(token)).rejects.toThrow();
-      // The old shared-passkey route is gone.
-      expect((await post('/admin/auth/login', { passkey: 'cap-team-2026' })).status).toBe(401);
-    } finally { mailer.setMailerForTests(null); }
+  it('the admin function signs a person in (local-development sign-in here; Cognito is tested in adminAccounts), and the token it issues is an admin token only', async () => {
+    const post = (p: string, body: object) => fetch(adminBase + p, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const login = await post('/admin/auth/dev', { email: 'Author@Cap.local ' });
+    expect(login.status).toBe(200);
+    const { token, roles, email } = await login.json() as any;
+    expect(email).toBe('author@cap.local');
+    expect(roles).toEqual(['author']);
+    await expect(api.verifyAdminToken(token)).resolves.toMatchObject({ email: 'author@cap.local' });
+    await expect(api.verifySessionToken(token)).rejects.toThrow();
+    // The old shared-passkey route is gone.
+    expect((await post('/admin/auth/login', { passkey: 'cap-team-2026' })).status).toBe(401);
   });
 
   it('admin routes want an admin token: none, a student token and a student-secret forgery all get 401', async () => {
@@ -344,7 +335,7 @@ describe('separate bundles', () => {
   it('the student bundle has no admin code', async () => {
     const files = await inputs('handler.ts');
     expect(files.some(f => f.endsWith('src/studentRoutes.ts'))).toBe(true);        // control: it does bundle itself
-    const admin = files.filter(f => /src\/(routes\/admin|adminRoutes|adminApp|services\/admin\/|middleware\/adminAuth|services\/identity\/adminToken|db\/adminUserDb|services\/email\/)/.test(f) || f.includes('client-sesv2'));
+    const admin = files.filter(f => /src\/(routes\/admin|adminRoutes|adminApp|services\/admin\/|middleware\/adminAuth|services\/identity\/adminToken|db\/adminUserDb|services\/identity\/cognito)/.test(f));
     expect(admin).toEqual([]);
   }, 60_000);
 

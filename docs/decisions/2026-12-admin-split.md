@@ -47,7 +47,7 @@ The cleaner alternative (the admin function asks the student function to retry, 
 
 ## 4. What this does not fix
 
-- ~~The admin sign-in is one shared team passkey.~~ Replaced by individual accounts with roles and an emailed code (`2026-12-admin-roles.md`). Institutional sign-in remains a possible later step.
+- ~~The admin sign-in is one shared team passkey.~~ Replaced by individual accounts with roles and Cognito sign-in (`2026-12-admin-roles.md`). Institutional sign-in remains a possible later step.
 - The session token still travels in the redirect URL to the student app (existing design).
 - Both functions still read the same DynamoDB tables. Narrowing each role to the tables it needs is possible later; it is not done here.
 

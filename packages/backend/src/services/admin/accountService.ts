@@ -6,26 +6,17 @@
  * SAP account pool, audit log, IRB settings, grade retry, accounts) and does NOT, by itself, read
  * student transcripts, research data or author content. A person who needs those holds those roles.
  *
- * Sign-in is a six-digit code sent to the person's mailbox. The code is valid for ten minutes,
- * can be used once, and is cleared after five wrong tries. Only a keyed hash of it is stored. The
- * answer to "send me a code" is the same whether or not the address has an account.
+ * Who a person IS comes from Amazon Cognito (services/identity/cognito.ts): they sign in on
+ * Cognito's page and we check the token it gives them. This file turns a verified email into a CAP
+ * session IF that email has an active account. A Cognito sign-in with no account gets nothing.
  *
- * Every change to an account, and every sign-in, writes an audit event naming the person.
+ * Every sign-in, and every change to an account, writes an audit event naming the person.
  */
-import crypto from 'crypto';
 import type { Request, Response } from 'express';
 import { adminUserDb, type AdminUser } from '../../db/adminUserDb';
 import { ADMIN_ROLES, type AdminRole, issueAdminToken } from '../identity/adminToken';
-import { requireSecret } from '../../config/secrets';
-import { getMailer, type Mailer } from '../email/mailer';
 import { logger } from '../eventLogger';
 import { EVENTS } from '@cap/shared';
-
-export const CODE_TTL_MS    = 10 * 60_000;
-export const CODE_RESEND_MS = 60_000;
-export const CODE_MAX_TRIES = 5;
-
-const CODE_FIELDS = ['codeHash', 'codeExpiresAt', 'codeSentAt', 'codeAttempts'] as const;
 
 export function normalizeEmail(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -40,81 +31,30 @@ export function parseRoles(value: unknown): AdminRole[] | null {
   return ADMIN_ROLES.filter(r => value.includes(r));      // canonical order, deduplicated
 }
 
-const hashCode = (email: string, code: string) =>
-  crypto.createHmac('sha256', requireSecret('ADMIN_JWT_SECRET')).update(`admin-code:${email}:${code}`).digest('hex');
-
-const sameHash = (a: string, b: string) => {
-  const x = Buffer.from(a, 'hex'), y = Buffer.from(b, 'hex');
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
-};
-
 // ── Sign-in ──────────────────────────────────────────────────────────────────
 
+export type SignInResult =
+  | { ok: true; token: string; user: AdminUser }
+  | { ok: false; code: 'NO_ACCOUNT' | 'ACCOUNT_INACTIVE' };
+
 /**
- * Send a sign-in code if the address has an active account. Returns nothing the caller could use
- * to tell whether it did: callers answer identically either way.
+ * Start a CAP session for an email that has ALREADY been proven (by Cognito, or by the
+ * local-development sign-in). The account decides: none, or disabled, means no session.
  */
-export async function requestSignInCode(rawEmail: unknown, mailer: Mailer = getMailer(), now = Date.now()): Promise<void> {
+export async function signInAs(rawEmail: unknown, now = Date.now()): Promise<SignInResult> {
   const email = normalizeEmail(rawEmail);
   const user = email ? await adminUserDb.get(email) : null;
-  if (!email || !user || !user.active) {
-    logger.warn(EVENTS.ADMIN_SIGNIN_FAILED, { account: 'unknown', reason: 'no-account', step: 'request' });
-    return;
+  if (!email || !user) {
+    logger.warn(EVENTS.ADMIN_SIGNIN_FAILED, { account: 'unknown', reason: 'no-account' });
+    return { ok: false, code: 'NO_ACCOUNT' };
   }
-  if (user.codeSentAt && now - user.codeSentAt < CODE_RESEND_MS) {
-    logger.warn(EVENTS.ADMIN_CODE_THROTTLED, { account: email });
-    return;
+  if (!user.active) {
+    logger.warn(EVENTS.ADMIN_SIGNIN_FAILED, { account: email, reason: 'inactive' });
+    return { ok: false, code: 'ACCOUNT_INACTIVE' };
   }
-  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-  await adminUserDb.update(email, {
-    set: { codeHash: hashCode(email, code), codeExpiresAt: now + CODE_TTL_MS, codeSentAt: now, codeAttempts: 0 },
-  });
-  try {
-    await mailer.send({
-      to: email,
-      subject: 'Your CAP sign-in code',
-      text: `Your CAP admin sign-in code is ${code}.\n\nIt works once and expires in ${CODE_TTL_MS / 60_000} minutes. ` +
-            `If you did not ask for it, ignore this message; no one can sign in without it.\n`,
-    });
-    logger.info(EVENTS.ADMIN_CODE_SENT, { account: email });
-  } catch (err: any) {
-    // The code never reached the person, so it must not stay valid.
-    await adminUserDb.update(email, { remove: [...CODE_FIELDS] });
-    logger.error(EVENTS.ADMIN_MAIL_FAILED, { account: email, error: String(err?.name ?? err) });
-  }
-}
-
-export type VerifyResult = { token: string; user: AdminUser } | null;
-
-export async function verifySignInCode(rawEmail: unknown, rawCode: unknown, now = Date.now()): Promise<VerifyResult> {
-  const email = normalizeEmail(rawEmail);
-  const code = typeof rawCode === 'string' ? rawCode.replace(/\s+/g, '') : '';
-  const user = email ? await adminUserDb.get(email) : null;
-  const fail = (reason: string) => {
-    logger.warn(EVENTS.ADMIN_SIGNIN_FAILED, { account: user ? email : 'unknown', reason, step: 'verify' });
-    return null;
-  };
-  if (!email || !user) return fail('no-account');
-  if (!user.active) return fail('inactive');
-  if (!user.codeHash || !user.codeExpiresAt) return fail('no-code');
-  if (now > user.codeExpiresAt) {
-    await adminUserDb.update(email, { remove: [...CODE_FIELDS] });
-    return fail('expired');
-  }
-  if ((user.codeAttempts ?? 0) >= CODE_MAX_TRIES) return fail('too-many-tries');
-
-  if (!/^\d{6}$/.test(code) || !sameHash(user.codeHash, hashCode(email, code))) {
-    const after = await adminUserDb.update(email, { add: { codeAttempts: 1 }, onlyIf: { codeHash: user.codeHash } });
-    if (after && (after.codeAttempts ?? 0) >= CODE_MAX_TRIES) await adminUserDb.update(email, { remove: [...CODE_FIELDS] });
-    return fail('wrong-code');
-  }
-  // Spend it: only the request that still sees this exact hash wins, so a code works once.
-  const spent = await adminUserDb.update(email, {
-    remove: [...CODE_FIELDS], set: { lastSignInAt: new Date(now).toISOString() }, onlyIf: { codeHash: user.codeHash },
-  });
-  if (!spent) return fail('already-used');
-  logger.info(EVENTS.ADMIN_SIGNIN_OK, { account: email, roles: spent.roles });
-  return { token: await issueAdminToken(email), user: spent };
+  const updated = await adminUserDb.update(email, { set: { lastSignInAt: new Date(now).toISOString() } });
+  logger.info(EVENTS.ADMIN_SIGNIN_OK, { account: email, roles: user.roles });
+  return { ok: true, token: await issueAdminToken(email), user: updated ?? user };
 }
 
 // ── Accounts ─────────────────────────────────────────────────────────────────
@@ -186,8 +126,6 @@ export async function updateAccountHandler(req: Request, res: Response): Promise
 
   const updated = await adminUserDb.update(email, {
     set: { ...set, updatedAt: new Date().toISOString(), updatedBy: actor(req) },
-    // Disabling someone also cancels any code they have pending.
-    ...(set.active === false ? { remove: [...CODE_FIELDS] } : {}),
   });
   if (!updated) return bad(res, 404, 'NOT_FOUND', 'No account for that address.');
   logger.info(EVENTS.ADMIN_ACCOUNT_CHANGED, {

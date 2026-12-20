@@ -7,8 +7,9 @@
  * runs the platform and does not, by itself, read student or research data or author content.
  * The route-to-roles table is pinned by tests/adminRoles.test.ts.
  *
- * POST /admin/auth/request-code    → email a sign-in code (public)
- * POST /admin/auth/verify-code     → exchange the code for a token (public)
+ * GET  /admin/auth/config          → how this app signs in (public)
+ * POST /admin/auth/cognito         → exchange a Cognito ID token for a CAP token (public)
+ * POST /admin/auth/dev             → local development sign-in (public; 404 when deployed)
  * GET  /admin/me                   → who am I and my roles (any signed-in account)
  * GET|POST|PUT /admin/accounts     → manage accounts (admin)
  *
@@ -45,14 +46,15 @@ import * as researcher  from '../services/admin/researcherService';
 import * as adminSvc    from '../services/admin/adminService';
 import * as authoring   from '../services/admin/authoringService';
 import * as platform    from '../services/admin/platformService';
-import { handleRequestCode, handleVerifyCode, handleMe } from '../services/admin/authService';
+import { handleAuthConfig, handleCognitoSignIn, handleDevSignIn, handleMe } from '../services/admin/authService';
 import * as accounts from '../services/admin/accountService';
 
 export const adminRouter = asyncRouter();
 
 // ── Auth (public within admin routes) ────────────────────────────────────────
-adminRouter.post('/auth/request-code', handleRequestCode);
-adminRouter.post('/auth/verify-code',  handleVerifyCode);
+adminRouter.get( '/auth/config',  handleAuthConfig);
+adminRouter.post('/auth/cognito', handleCognitoSignIn);
+adminRouter.post('/auth/dev',     handleDevSignIn);        // local development only: 404 anywhere else
 
 // Everything below requires a valid admin JWT
 adminRouter.use(adminAuthMiddleware);
@@ -103,7 +105,7 @@ adminRouter.get(   '/platform',                  requireRole(['admin']), platfor
 adminRouter.put(   '/platform/rubric',           requireRole(['admin']), platform.saveRubric);
 adminRouter.delete('/platform/rubric',           requireRole(['admin']), platform.resetRubric);
 
-// Accounts: who may sign in, and with which roles. Never returns sign-in code fields.
+// Accounts: who may sign in, and with which roles. 
 adminRouter.get( '/accounts',                    requireRole(['admin']), accounts.listAccountsHandler);
 adminRouter.post('/accounts',                    requireRole(['admin']), accounts.createAccountHandler);
 adminRouter.put( '/accounts/:email',             requireRole(['admin']), accounts.updateAccountHandler);

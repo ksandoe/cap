@@ -319,8 +319,8 @@ function seedRecipe(): void {
   } as Recipe);
 }
 
-// Local development accounts (synthetic addresses). Sign in by asking for a code: the local mailer
-// writes it to the server console. A deployed table is never seeded: Devin adds the first admin
+// Local development accounts (synthetic addresses). Sign in with the local-development sign-in
+// (POST /admin/auth/dev, which exists only when USE_LOCAL_DB=true). A deployed table is never seeded: Devin adds the first admin
 // directly (infra/aws-setup.md), so no real address is ever written in this repository.
 function seedAdminUsers(): void {
   const users = table('cap-admin-users');
@@ -646,7 +646,7 @@ export function seedLocalStore(): void {
 }
 
 // ── adminUsers (accounts for the Admin App) ───────────────────────────────────
-// Same contract as db/adminUserDb.ts (create is conditional, update can be conditional).
+// Same contract as db/adminUserDb.ts (create is conditional; update needs the account to exist).
 
 export const localAdminUserDb = {
   async get(email: string) {
@@ -660,17 +660,13 @@ export const localAdminUserDb = {
     save();
     return true;
   },
-  async update(email: string, patch: { set?: Item; remove?: string[]; add?: Item; onlyIf?: Item }) {
+  async update(email: string, patch: { set: Item }) {
     const t = table('cap-admin-users');
     const i = t.findIndex(r => r.email === email);
     if (i < 0) return null;
-    for (const [k, v] of Object.entries(patch.onlyIf ?? {})) if (t[i][k] !== v) return null;
-    const next: Item = { ...t[i], ...(patch.set ?? {}) };
-    for (const k of patch.remove ?? []) delete next[k];
-    for (const [k, v] of Object.entries(patch.add ?? {})) next[k] = (next[k] ?? 0) + (v as number);
-    t[i] = next;
+    t[i] = { ...t[i], ...patch.set };
     save();
-    return { ...next } as any;
+    return { ...t[i] } as any;
   },
   async list() { return table('cap-admin-users').map(r => ({ ...r })) as any[]; },
 };

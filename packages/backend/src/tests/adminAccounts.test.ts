@@ -1,45 +1,47 @@
 /**
- * adminAccounts.test.ts — individual accounts, emailed sign-in codes, and account management.
+ * adminAccounts.test.ts — who may sign in (Cognito proves identity, accounts decide access) and
+ * account management.
  *
  * Guarantees:
- *   1. "Send me a code" answers the same for an address with an account and one without, and
- *      sends mail only for an active account.
- *   2. A code works once, within ten minutes, with at most five tries; only a keyed hash is
- *      stored; nothing about a code reaches a route's answer.
- *   3. A resend inside a minute is ignored; a failed send leaves no usable code.
- *   4. Sign-in email must be configured: a deployed function without it answers 503 for everyone,
- *      and the "log" mailer (which prints codes) is never usable on a deployed function.
+ *   1. A Cognito ID token is accepted only when it is RS256-signed by THIS pool's keys, issued by
+ *      this pool for this app client, an ID token (not access), unexpired, with a verified email.
+ *   2. A verified Cognito identity with no account gets nothing (403 NO_ACCOUNT); a disabled
+ *      account gets nothing (403 ACCOUNT_INACTIVE); an active account gets a CAP admin token.
+ *   3. The email in the token is matched case-insensitively; the token CAP issues names the email.
+ *   4. Without Cognito settings a deployed function answers 503; local-development sign-in is 404
+ *      anywhere that is not local development.
  *   5. Admins manage accounts: create, change roles, disable; never remove the last active admin;
  *      nobody else can.
  *
- * Ephemeral port, local JSON store, a recording mailer, no AWS.
+ * Ephemeral port, local JSON store, generated signing keys, no AWS.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { Server } from 'http';
+import { SignJWT, generateKeyPair, exportJWK, createLocalJWKSet } from 'jose';
 
 process.env.USE_LOCAL_DB      = 'true';
 process.env.NODE_ENV          = 'production';
 process.env.CAP_LOCAL_DB_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cap-accounts-test-')), 'db.json');
 
+type Key = Awaited<ReturnType<typeof generateKeyPair>>['privateKey'];
+const POOL   = 'us-east-1_TestPool1';
+const CLIENT = 'test-client-id';
+const ISSUER = `https://cognito-idp.us-east-1.amazonaws.com/${POOL}`;
+const COGNITO_ENV = { COGNITO_USER_POOL_ID: POOL, COGNITO_CLIENT_ID: CLIENT, COGNITO_DOMAIN: 'https://sign-in.example.test' };
+
 let svc: typeof import('../services/admin/accountService');
-let mailerMod: typeof import('../services/email/mailer');
+let cognito: typeof import('../services/identity/cognito');
 let db: typeof import('../db/adminUserDb')['adminUserDb'];
 let issueAdminToken: (email: string) => Promise<string>;
+let verifyAdminToken: (t: string) => Promise<any>;
 let server: Server;
 let base = '';
+let privateKey: Key;
+let foreignKey: Key;
 
-const inbox: { to: string; subject: string; text: string }[] = [];
-const recorder: import('../services/email/mailer').Mailer = {
-  configured: () => true,
-  send: async m => { inbox.push(m); },
-};
-const lastCode = (to: string) => {
-  const mail = [...inbox].reverse().find(m => m.to === to);
-  return /is (\d{6})\./.exec(mail?.text ?? '')?.[1] ?? '';
-};
 const mk = (email: string, roles: any[] = ['instructor'], active = true) =>
   db.create({ email, roles, active, createdAt: new Date().toISOString(), createdBy: 'test' });
 
@@ -48,20 +50,41 @@ const send = (p: string, method: string, body: object | undefined, token?: strin
   ...(body ? { body: JSON.stringify(body) } : {}),
 });
 
+/** An ID token as Cognito would sign it, with any claim overridden or removed (undefined). */
+async function idToken(claims: Record<string, unknown> = {}, opts: { key?: Key; alg?: string; exp?: string } = {}) {
+  const all: Record<string, unknown> = { token_use: 'id', email: 'person@cap.test', email_verified: true, ...claims };
+  for (const k of Object.keys(all)) if (all[k] === undefined) delete all[k];
+  return new SignJWT(all)
+    .setProtectedHeader({ alg: opts.alg ?? 'RS256', kid: 'k1' })
+    .setIssuer(ISSUER).setAudience(CLIENT).setSubject('sub-1')
+    .setIssuedAt().setExpirationTime(opts.exp ?? '5m')
+    .sign(opts.key ?? privateKey);
+}
+const cfg = () => cognito.cognitoConfig(COGNITO_ENV)!;
+
 beforeAll(async () => {
   const { app } = await import('../app');
   const { seedLocalStore } = await import('../db/localStore');
   seedLocalStore();
   svc = await import('../services/admin/accountService');
-  mailerMod = await import('../services/email/mailer');
+  cognito = await import('../services/identity/cognito');
   ({ adminUserDb: db } = await import('../db/adminUserDb'));
-  ({ issueAdminToken } = await import('../services/identity/adminToken'));
-  mailerMod.setMailerForTests(recorder);
+  ({ issueAdminToken, verifyAdminToken } = await import('../services/identity/adminToken'));
+
+  const pair = await generateKeyPair('RS256');
+  privateKey = pair.privateKey;
+  foreignKey = (await generateKeyPair('RS256')).privateKey;
+  cognito.setKeyResolverForTests(createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' }] }));
+
+  Object.assign(process.env, COGNITO_ENV);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
-afterAll(() => { server?.close(); mailerMod.setMailerForTests(null); });
-afterEach(() => { inbox.length = 0; });
+afterAll(() => {
+  server?.close();
+  cognito.setKeyResolverForTests(null);
+  for (const k of Object.keys(COGNITO_ENV)) delete process.env[k];
+});
 
 describe('addresses and roles', () => {
   it('normalizes an address and refuses things that are not one', () => {
@@ -80,209 +103,157 @@ describe('addresses and roles', () => {
   });
 });
 
-describe('asking for a code', () => {
-  it('answers the same for an unknown address as for a real one, and mails only the real one', async () => {
-    await mk('real@cap.test');
-    const a = await send('/admin/auth/request-code', 'POST', { email: 'real@cap.test' });
-    const b = await send('/admin/auth/request-code', 'POST', { email: 'nobody@cap.test' });
-    const c = await send('/admin/auth/request-code', 'POST', { email: 'not an address' });
-    expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
-    expect(await a.json()).toEqual(await b.json());
-    expect(inbox.map(m => m.to)).toEqual(['real@cap.test']);
-    expect(inbox[0].text).toMatch(/\b\d{6}\b/);
-    expect(inbox[0].text).not.toMatch(/http/);                  // a typed code, no link to phish
+describe('the Cognito settings', () => {
+  it('reads the three settings, takes the region from the pool id, and tolerates a trailing slash', () => {
+    expect(cognito.cognitoConfig({ ...COGNITO_ENV, COGNITO_DOMAIN: 'https://sign-in.example.test/' })).toEqual({
+      region: 'us-east-1', poolId: POOL, clientId: CLIENT, domain: 'https://sign-in.example.test' });
   });
-
-  it('sends nothing to a disabled account', async () => {
-    await mk('gone@cap.test', ['author'], false);
-    await send('/admin/auth/request-code', 'POST', { email: 'gone@cap.test' });
-    expect(inbox).toHaveLength(0);
-  });
-
-  it('stores only a keyed hash of the code, never the code', async () => {
-    await mk('hashed@cap.test');
-    await svc.requestSignInCode('hashed@cap.test', recorder);
-    const code = lastCode('hashed@cap.test');
-    const rec = await db.get('hashed@cap.test') as any;
-    expect(rec.codeHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(JSON.stringify(rec)).not.toContain(code);
-    expect(rec.codeHash).not.toBe(code);
-  });
-
-  it('ignores a second request inside a minute, and sends again after it', async () => {
-    await mk('eager@cap.test');
-    const t0 = 1_000_000;
-    await svc.requestSignInCode('eager@cap.test', recorder, t0);
-    await svc.requestSignInCode('eager@cap.test', recorder, t0 + 30_000);
-    expect(inbox).toHaveLength(1);
-    await svc.requestSignInCode('eager@cap.test', recorder, t0 + 61_000);
-    expect(inbox).toHaveLength(2);
-  });
-
-  it('leaves no usable code when the mail could not be sent, and still answers as usual', async () => {
-    await mk('unlucky@cap.test');
-    const failing = { configured: () => true, send: async () => { throw new Error('SES said no'); } };
-    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try { await svc.requestSignInCode('unlucky@cap.test', failing); } finally { spy.mockRestore(); err.mockRestore(); }
-    const rec = await db.get('unlucky@cap.test') as any;
-    expect(rec.codeHash).toBeUndefined();
-    expect(await svc.verifySignInCode('unlucky@cap.test', '000000')).toBeNull();
-  });
-
-  it('answers 503 to everyone, known or not, when sign-in email is not configured', async () => {
-    await mk('known503@cap.test');
-    mailerMod.setMailerForTests({ configured: () => false, send: async () => { throw new Error('no'); } });
-    const quiet = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const quietErr = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      for (const email of ['known503@cap.test', 'nobody@cap.test']) {
-        const r = await send('/admin/auth/request-code', 'POST', { email });
-        expect(r.status).toBe(503);
-        expect(((await r.json()) as any).error.code).toBe('ADMIN_NOT_CONFIGURED');
-      }
-    } finally { mailerMod.setMailerForTests(recorder); quiet.mockRestore(); quietErr.mockRestore(); }
+  it('is null when any is missing or malformed (so sign-in is refused, not guessed)', () => {
+    expect(cognito.cognitoConfig({})).toBeNull();
+    for (const k of Object.keys(COGNITO_ENV)) expect(cognito.cognitoConfig({ ...COGNITO_ENV, [k]: '' }), k).toBeNull();
+    expect(cognito.cognitoConfig({ ...COGNITO_ENV, COGNITO_USER_POOL_ID: 'nounderscore' })).toBeNull();
+    expect(cognito.cognitoConfig({ ...COGNITO_ENV, COGNITO_DOMAIN: 'http://insecure.example.test' })).toBeNull();
+    expect(cognito.cognitoConfig({ ...COGNITO_ENV, COGNITO_DOMAIN: 'https://x.example.test/path' })).toBeNull();
   });
 });
 
-describe('the mailer', () => {
-  const env = (e: Record<string, string>) => e as NodeJS.ProcessEnv;
-  it('is usable on a deployed function only through SES with a sender', () => {
-    expect(mailerMod.createMailer(env({ USE_LOCAL_DB: 'false', EMAIL_FROM: 'CAP <noreply@example.org>' })).configured()).toBe(true);
-    expect(mailerMod.createMailer(env({ USE_LOCAL_DB: 'false' })).configured()).toBe(false);          // no sender
-    expect(mailerMod.createMailer(env({ USE_LOCAL_DB: 'false', EMAIL_MODE: 'ses' })).configured()).toBe(false);
-  });
+describe('checking a Cognito ID token', () => {
+  const refused = async (token: string) => { await expect(cognito.verifyCognitoIdToken(token, cfg())).rejects.toThrow(); };
 
-  it('never uses the console mailer on a deployed function, because it would print codes to the logs', async () => {
-    const m = mailerMod.createMailer(env({ USE_LOCAL_DB: 'false', EMAIL_MODE: 'log', EMAIL_FROM: 'x@example.org' }));
-    expect(m.configured()).toBe(false);
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    try {
-      await expect(m.send({ to: 'a@b.org', subject: 's', text: 'code 123456' })).rejects.toThrow();
-      expect(log).not.toHaveBeenCalled();
-    } finally { log.mockRestore(); }
+  it('accepts a good ID token and returns the email and subject', async () => {
+    await expect(cognito.verifyCognitoIdToken(await idToken(), cfg())).resolves.toEqual({ email: 'person@cap.test', sub: 'sub-1' });
   });
-
-  it('writes to the console in local development by default', async () => {
-    const m = mailerMod.createMailer(env({ USE_LOCAL_DB: 'true' }));
-    expect(m.configured()).toBe(true);
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    try { await m.send({ to: 'a@b.org', subject: 's', text: 'code 123456' }); expect(log).toHaveBeenCalled(); }
-    finally { log.mockRestore(); }
+  it('refuses a token signed with some other key', async () => { await refused(await idToken({}, { key: foreignKey })); });
+  it('refuses an expired token', async () => { await refused(await idToken({}, { exp: '-1m' })); });
+  it('refuses a token from another pool', async () => {
+    const t = await new SignJWT({ token_use: 'id', email: 'a@cap.test', email_verified: true })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer('https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Other')
+      .setSubject('sub-1').setAudience(CLIENT).setExpirationTime('5m').sign(privateKey);
+    await refused(t);
   });
+  it('refuses a token for another app client', async () => {
+    const t = await new SignJWT({ token_use: 'id', email: 'a@cap.test', email_verified: true })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(ISSUER).setAudience('someone-elses-client').setSubject('sub-1')
+      .setExpirationTime('5m').sign(privateKey);
+    await refused(t);
+  });
+  it('refuses an access token (token_use "access"), a token with no token_use, and an unverified email', async () => {
+    await refused(await idToken({ token_use: 'access' }));
+    await refused(await idToken({ token_use: undefined }));
+    await refused(await idToken({ email_verified: false }));
+    await refused(await idToken({ email_verified: 'true' }));
+    await refused(await idToken({ email_verified: undefined }));
+  });
+  it('refuses a token that names no email address', async () => {
+    await refused(await idToken({ email: undefined }));
+    await refused(await idToken({ email: '' }));
+  });
+  it('refuses a token that names a weaker algorithm: HS256 (even keyed with the public pool id) and "none"', async () => {
+    const hs = await new SignJWT({ token_use: 'id', email: 'a@cap.test', email_verified: true })
+      .setProtectedHeader({ alg: 'HS256', kid: 'k1' }).setIssuer(ISSUER).setAudience(CLIENT).setExpirationTime('5m')
+      .sign(new TextEncoder().encode(POOL));
+    await refused(hs);
+    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    await refused(`${b64({ alg: 'none' })}.${b64({ iss: ISSUER, aud: CLIENT, token_use: 'id', email: 'a@cap.test', email_verified: true, exp: 9999999999 })}.`);
+  });
+  it('refuses garbage', async () => { await refused('not.a.token'); await refused(''); });
 });
 
-describe('using a code', () => {
-  const quiet = () => [vi.spyOn(console, 'log').mockImplementation(() => {}), vi.spyOn(console, 'warn').mockImplementation(() => {})];
+describe('signing in with a Cognito token', () => {
+  const signIn = (idTok: unknown) => send('/admin/auth/cognito', 'POST', { idToken: idTok });
+  const code = async (r: Response) => ((await r.json()) as any).error?.code;
 
-  it('signs the person in once, and a second use of the same code fails', async () => {
-    await mk('once@cap.test', ['researcher', 'author']);
-    await svc.requestSignInCode('once@cap.test', recorder);
-    const code = lastCode('once@cap.test');
-    const first = await send('/admin/auth/verify-code', 'POST', { email: ' ONCE@cap.test', code: ` ${code.slice(0, 3)} ${code.slice(3)} ` });
-    expect(first.status).toBe(200);
-    const body = await first.json() as any;
-    expect(body.roles).toEqual(['researcher', 'author']);
-    expect(Object.keys(body).sort()).toEqual(['email', 'roles', 'token']);
-    expect((await send('/admin/auth/verify-code', 'POST', { email: 'once@cap.test', code })).status).toBe(401);
-    expect(((await db.get('once@cap.test')) as any).lastSignInAt).toBeTruthy();
+  it('signs in a person with an active account: a CAP admin token naming the email, and the roles', async () => {
+    await mk('person@cap.test', ['instructor', 'author']);
+    const r = await signIn(await idToken());
+    expect(r.status).toBe(200);
+    const { token, email, roles } = await r.json() as any;
+    expect(email).toBe('person@cap.test');
+    expect(roles).toEqual(['instructor', 'author']);
+    await expect(verifyAdminToken(token)).resolves.toMatchObject({ email: 'person@cap.test' });
+    expect(typeof ((await db.get('person@cap.test')) as any).lastSignInAt).toBe('string');
   });
 
-  it('refuses a wrong code, an unknown address and a malformed code with the same answer', async () => {
-    await mk('wrong@cap.test');
-    await svc.requestSignInCode('wrong@cap.test', recorder);
-    const spies = quiet();
+  it('matches the address without regard to case', async () => {
+    await mk('mixed@cap.test', ['author']);
+    const r = await signIn(await idToken({ email: 'Mixed@Cap.TEST' }));
+    expect(r.status).toBe(200);
+    expect((await r.json() as any).email).toBe('mixed@cap.test');
+  });
+
+  it('a person Cognito knows but CAP does not gets nothing: 403 NO_ACCOUNT, and no account is created', async () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const answers = [];
-      for (const [email, code] of [['wrong@cap.test', '000000'], ['nobody@cap.test', '123456'], ['wrong@cap.test', 'abcdef'], ['wrong@cap.test', ''], ['wrong@cap.test', undefined]]) {
-        const r = await send('/admin/auth/verify-code', 'POST', { email, code });
-        answers.push([r.status, JSON.stringify(await r.json())]);
+      const r = await signIn(await idToken({ email: 'stranger@cap.test' }));
+      expect(r.status).toBe(403);
+      expect(await code(r)).toBe('NO_ACCOUNT');
+    } finally { spy.mockRestore(); }
+    expect(await db.get('stranger@cap.test')).toBeNull();
+  });
+
+  it('a disabled account gets nothing: 403 ACCOUNT_INACTIVE', async () => {
+    await mk('off@cap.test', ['admin'], false);
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const r = await signIn(await idToken({ email: 'off@cap.test' }));
+      expect(r.status).toBe(403);
+      expect(await code(r)).toBe('ACCOUNT_INACTIVE');
+    } finally { spy.mockRestore(); }
+  });
+
+  it('an unverifiable token is 401, whatever it is: forged, expired, wrong type, missing, not a string', async () => {
+    await mk('forge@cap.test', ['author']);
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (const bad of [await idToken({ email: 'forge@cap.test' }, { key: foreignKey }), await idToken({ email: 'forge@cap.test' }, { exp: '-1m' }),
+          await idToken({ email: 'forge@cap.test', token_use: 'access' }), 'x', '', undefined, 5, { a: 1 }, 'a'.repeat(9000)]) {
+        const r = await signIn(bad);
+        expect(r.status, String(bad).slice(0, 20)).toBe(401);
+        expect(await code(r)).toBe('INVALID_SIGN_IN');
       }
-      expect(new Set(answers.map(a => a[0]))).toEqual(new Set([401]));
-      expect(new Set(answers.map(a => a[1])).size).toBe(1);
-    } finally { spies.forEach(s => s.mockRestore()); }
+    } finally { spy.mockRestore(); }
   });
 
-  it('stops accepting a code after five wrong tries, even the right one', async () => {
-    await mk('tries@cap.test');
-    await svc.requestSignInCode('tries@cap.test', recorder);
-    const code = lastCode('tries@cap.test');
-    const wrong = code === '111111' ? '222222' : '111111';
-    const spies = quiet();
+  it('answers 503 to everyone when Cognito is not configured on the function', async () => {
+    const saved = { ...COGNITO_ENV };
+    for (const k of Object.keys(saved)) delete process.env[k];
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      for (let i = 0; i < 5; i++) expect(await svc.verifySignInCode('tries@cap.test', wrong)).toBeNull();
-      expect(await svc.verifySignInCode('tries@cap.test', code)).toBeNull();
-    } finally { spies.forEach(s => s.mockRestore()); }
-    expect(((await db.get('tries@cap.test')) as any).codeHash).toBeUndefined();
+      await mk('p503@cap.test', ['author']);
+      const r = await signIn(await idToken({ email: 'p503@cap.test' }));
+      expect(r.status).toBe(503);
+      expect(await code(r)).toBe('ADMIN_NOT_CONFIGURED');
+    } finally { spy.mockRestore(); Object.assign(process.env, saved); }
   });
 
-  it('refuses a code whose tries are already used up, even if clearing it failed (a crash between the two steps)', async () => {
-    await mk('stuck@cap.test');
-    await svc.requestSignInCode('stuck@cap.test', recorder);
-    const code = lastCode('stuck@cap.test');
-    await db.update('stuck@cap.test', { set: { codeAttempts: svc.CODE_MAX_TRIES } });
-    const spies = quiet();
-    try { expect(await svc.verifySignInCode('stuck@cap.test', code)).toBeNull(); } finally { spies.forEach(s => s.mockRestore()); }
-  });
-
-  it('four wrong tries do not spoil the right code', async () => {
-    await mk('fourth@cap.test');
-    await svc.requestSignInCode('fourth@cap.test', recorder);
-    const code = lastCode('fourth@cap.test');
-    const wrong = code === '111111' ? '222222' : '111111';
-    const spies = quiet();
+  it('tells the sign-in page how to sign in: Cognito when configured, otherwise "dev" locally, "unconfigured" when deployed', async () => {
+    expect(await (await send('/admin/auth/config', 'GET', undefined)).json()).toEqual({ mode: 'cognito', domain: 'https://sign-in.example.test', clientId: CLIENT });
+    const saved = { ...COGNITO_ENV };
+    for (const k of Object.keys(saved)) delete process.env[k];
     try {
-      for (let i = 0; i < 4; i++) await svc.verifySignInCode('fourth@cap.test', wrong);
-      expect(await svc.verifySignInCode('fourth@cap.test', code)).not.toBeNull();
-    } finally { spies.forEach(s => s.mockRestore()); }
+      expect(await (await send('/admin/auth/config', 'GET', undefined)).json()).toEqual({ mode: 'dev' });
+      process.env.USE_LOCAL_DB = 'false';
+      expect(await (await send('/admin/auth/config', 'GET', undefined)).json()).toEqual({ mode: 'unconfigured' });
+    } finally { process.env.USE_LOCAL_DB = 'true'; Object.assign(process.env, saved); }
   });
 
-  it('expires after ten minutes', async () => {
-    await mk('late@cap.test');
-    const t0 = 5_000_000;
-    await svc.requestSignInCode('late@cap.test', recorder, t0);
-    const code = lastCode('late@cap.test');
-    const spies = quiet();
+  it('the local-development sign-in works locally and does not exist anywhere else', async () => {
+    const ok = await send('/admin/auth/dev', 'POST', { email: 'Author@cap.local' });
+    expect(ok.status).toBe(200);
+    expect((await ok.json() as any).roles).toEqual(['author']);
+    expect((await send('/admin/auth/dev', 'POST', { email: 'nobody@cap.local' })).status).toBe(403);
+    process.env.USE_LOCAL_DB = 'false';
     try {
-      expect(await svc.verifySignInCode('late@cap.test', code, t0 + svc.CODE_TTL_MS + 1)).toBeNull();
-      await svc.requestSignInCode('late@cap.test', recorder, t0 + svc.CODE_TTL_MS + 70_000);
-      const fresh = lastCode('late@cap.test');
-      expect(await svc.verifySignInCode('late@cap.test', fresh, t0 + svc.CODE_TTL_MS + 71_000)).not.toBeNull();
-    } finally { spies.forEach(s => s.mockRestore()); }
+      const r = await send('/admin/auth/dev', 'POST', { email: 'admin@cap.local' });
+      expect(r.status).toBe(404);
+      expect(JSON.stringify(await r.json())).not.toMatch(/token/);
+    } finally { process.env.USE_LOCAL_DB = 'true'; }
   });
 
-  it('a newer code replaces the older one', async () => {
-    await mk('newer@cap.test');
-    const t0 = 9_000_000;
-    await svc.requestSignInCode('newer@cap.test', recorder, t0);
-    const first = lastCode('newer@cap.test');
-    await svc.requestSignInCode('newer@cap.test', recorder, t0 + 61_000);
-    const second = lastCode('newer@cap.test');
-    const spies = quiet();
-    try {
-      if (first !== second) expect(await svc.verifySignInCode('newer@cap.test', first, t0 + 62_000)).toBeNull();
-      expect(await svc.verifySignInCode('newer@cap.test', second, t0 + 63_000)).not.toBeNull();
-    } finally { spies.forEach(s => s.mockRestore()); }
-  });
-
-  it('a disabled account cannot use a code issued before it was disabled', async () => {
-    await mk('fired@cap.test');
-    await svc.requestSignInCode('fired@cap.test', recorder);
-    const code = lastCode('fired@cap.test');
-    await db.update('fired@cap.test', { set: { active: false } });
-    const spies = quiet();
-    try { expect(await svc.verifySignInCode('fired@cap.test', code)).toBeNull(); } finally { spies.forEach(s => s.mockRestore()); }
-  });
-
-  it('two requests spending the same code at once: exactly one signs in', async () => {
-    await mk('race@cap.test');
-    await svc.requestSignInCode('race@cap.test', recorder);
-    const code = lastCode('race@cap.test');
-    const spies = quiet();
-    try {
-      const results = await Promise.all([svc.verifySignInCode('race@cap.test', code), svc.verifySignInCode('race@cap.test', code)]);
-      expect(results.filter(Boolean)).toHaveLength(1);
-    } finally { spies.forEach(s => s.mockRestore()); }
+  it('the old shared-passkey and emailed-code routes are gone', async () => {
+    for (const p of ['/admin/auth/login', '/admin/auth/request-code', '/admin/auth/verify-code']) {
+      expect([401, 404], p).toContain((await send(p, 'POST', { email: 'admin@cap.local', passkey: 'x', code: '1' })).status);
+    }
   });
 });
 
@@ -291,14 +262,11 @@ describe('managing accounts', () => {
   const as = async (email: string) => issueAdminToken(email);
   const body = async (r: Response) => await r.json() as any;
 
-  it('lists accounts without any sign-in code field, even while a code is pending', async () => {
+  it('lists accounts', async () => {
     await mk('listed@cap.test');
-    await svc.requestSignInCode('listed@cap.test', recorder);
     const r = await send('/admin/accounts', 'GET', undefined, await adminTok());
     expect(r.status).toBe(200);
-    const text = JSON.stringify(await r.json());
-    expect(text).toContain('listed@cap.test');
-    expect(text).not.toMatch(/code/i);
+    expect(JSON.stringify(await r.json())).toContain('listed@cap.test');
   });
 
   it('creates an account, refuses a duplicate, a bad address and an empty or unknown role list', async () => {
@@ -325,13 +293,6 @@ describe('managing accounts', () => {
     expect((await send('/admin/accounts/moving%40cap.test', 'PUT', { active: 'no' }, tok)).status).toBe(400);
     expect((await send('/admin/accounts/moving%40cap.test', 'PUT', {}, tok)).status).toBe(400);
     expect((await send('/admin/accounts/ghost%40cap.test', 'PUT', { active: false }, tok)).status).toBe(404);
-  });
-
-  it('disabling an account cancels the code it had pending', async () => {
-    await mk('pending@cap.test');
-    await svc.requestSignInCode('pending@cap.test', recorder);
-    await send('/admin/accounts/pending%40cap.test', 'PUT', { active: false }, await adminTok());
-    expect(((await db.get('pending@cap.test')) as any).codeHash).toBeUndefined();
   });
 
   it('never removes the last active admin, by disabling or by taking the role away', async () => {
