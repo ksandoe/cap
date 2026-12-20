@@ -39,7 +39,7 @@ Pinned by `packages/backend/src/tests/adminRoles.test.ts`, which also fails if a
 - **Kent and the other admins hold several roles.** Under the old model the passkey gave everything. Expect each person who used to rely on that to be given the roles they actually need.
 - **New AWS pieces for the admin function:** a DynamoDB table `cap-admin-users` (partition key `email`), and an Amazon Cognito user pool with a public app client (settings in §6). The admin function reads Cognito's public key set over the internet and needs no Cognito permission in its role. The student function needs none of this and its bundle contains none of it (tested).
 - **The admin secret shrinks:** `cap/prod/admin` holds `ADMIN_JWT_SECRET` and `OPENAI_API_KEY` only.
-- **Sign-in strength is whatever the user pool requires.** Recommend requiring MFA in the pool (an authenticator app, or the emailed code Kent already has working). A person with a Cognito sign-in and no CAP account gets nothing, so adding someone to the pool is harmless until an admin adds their account; likewise disabling the CAP account locks them out at once even if the pool still knows them. Institutional single sign-on can still replace Cognito later without touching accounts, roles or routes: the account is keyed by email.
+- **Sign-in strength is whatever the user pool requires.** **Kent decided (2026-12-20) not to require MFA for now, maybe later**: it is a user-pool setting and turning it on needs no code change, only that each person sets up a second factor. A person with a Cognito sign-in and no CAP account gets nothing, so adding someone to the pool is harmless until an admin adds their account; likewise disabling the CAP account locks them out at once even if the pool still knows them. Institutional single sign-on can still replace Cognito later without touching accounts, roles or routes: the account is keyed by email.
 - **Rate limiting of sign-in attempts is Cognito's**, not ours. CAP's endpoint only accepts a token Cognito signed.
 - **Signing out** ends the Cognito sign-in too (its `/logout`), so the next person on a shared computer is asked; this needs the sign-out address registered on the app client.
 - **Two admins changing the last two admin accounts at the same instant could race past the "last admin" check.** Recoverable by adding an admin in the table; not worth a transaction at this size.
@@ -50,7 +50,7 @@ Pinned by `packages/backend/src/tests/adminRoles.test.ts`, which also fails if a
 
 | Alternative | Why not (yet) |
 |---|---|
-| Emailed one-time codes through Amazon SES (built first, then removed) | SES is hard to enable (sandbox, verified sender, DKIM records), and mail was the only factor. Cognito already works for Kent and brings MFA. |
+| Emailed one-time codes through Amazon SES (built first, then removed) | SES is hard to enable (sandbox, verified sender, DKIM records), and mail was the only factor. Cognito already works for Kent and can add MFA later without code changes. |
 | Campus single sign-on | Needs an IT request and a wait; the shared passkey would have stayed meanwhile. Still the right long-term target. |
 | Keep `admin` as "everything" | Simpler, but anyone given the platform role could read research and student data without holding those roles. |
 | Roles inside the token | Revocation would wait for the token to expire (8 hours). |
@@ -60,7 +60,7 @@ Pinned by `packages/backend/src/tests/adminRoles.test.ts`, which also fails if a
 
 1. Merge pull request 105 (the split), then this one.
 2. Create the DynamoDB table `cap-admin-users` (partition key `email`, string; on demand).
-3. In Cognito, on the user pool and a **public app client** (no client secret): authorization code grant, scopes `openid` and `email`, callback URL `https://admin.opennote.org/admin-app/auth/callback` (add `http://localhost:3002/admin-app/auth/callback` only if someone will test against it), sign-out URL `https://admin.opennote.org/admin-app/login`, self-sign-up off, email as a verified attribute. Recommend requiring MFA on the pool (pre-launch row 42). Create each person's Cognito user by hand.
+3. In Cognito, on the user pool and a **public app client** (no client secret): authorization code grant, scopes `openid` and `email`, callback URL `https://admin.opennote.org/admin-app/auth/callback` (add `http://localhost:3002/admin-app/auth/callback` only if someone will test against it), sign-out URL `https://admin.opennote.org/admin-app/login`, self-sign-up off, email as a verified attribute. MFA is not required for now (pre-launch row 42). Create each person's Cognito user by hand.
 4. Create the admin secret `cap/prod/admin` (`ADMIN_JWT_SECRET`, `OPENAI_API_KEY`) and the role (secrets, the table, the existing tables).
 5. Create the admin function with `APP_SECRETS_ID`, `DYNAMODB_TABLE_ADMIN_USERS`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_DOMAIN` (the `https://` sign-in domain) and the grade client settings, behind its own API.
 6. Give that API its address `admin.opennote.org` (certificate, API Gateway custom domain and mapping, two CNAME records at Namecheap; `infra/lambda.md`).
