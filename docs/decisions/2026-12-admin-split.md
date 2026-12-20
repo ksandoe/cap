@@ -27,16 +27,23 @@ One Lambda (`cap-demo-api`) served the API, the student app and the admin app fr
 | Token secret | `SESSION_JWT_SECRET` | `ADMIN_JWT_SECRET` |
 | Learner key secret | yes | no |
 | Admin passkey | no | yes |
-| Canvas private key (grade posting) | yes | **no by default** (see below) |
+| Canvas private key (grade posting) | yes | **yes** (decided by Kent, 2026-12-20; see §3) |
 | Model key | yes (the assessment conversation) | yes (recipe authoring) |
 | Routes | `/lti`, `/session`, `/assessment`, `/recipe/:id`, `/sim`, `/test-activity`, `/img`, `/health`, the key address, the student app, `/dev` when enabled | `/admin`, `/img`, `/health`, the admin app |
 
 **A correction to what I told Kent before building.** I said the admin side never touches the Canvas key. That was wrong: `POST /admin/grades/retry-pending` calls the grade client, which signs with `LTI_PRIVATE_KEY`. I had only searched the services folder, not the route wiring. So the admin function has a choice:
 
-- **Without the key (the default recommended here).** The pending list still works. The manual "retry all" refuses with the existing "not configured" error. Owed grades are still retried when the student relaunches, and after the cutover the student function holds the key. A compromise of the admin function cannot post grades.
-- **With the key.** Manual retry works, and the admin function can post grades with the team passkey as the only gate.
+**Decided by Kent (2026-12-20): the admin function holds the key, so the "retry all pending grades" button works.** Staff should be able to clear owed grades after a Canvas outage without waiting for each student to relaunch.
 
-No code differs between the two; the choice is whether the admin function's secret contains `LTI_PRIVATE_KEY` and the grade host allowlist. If staff need manual retry, a cleaner route is to let the admin function ask the student function to retry (an invoke allowed only to the admin role). That is deferred until it is needed.
+How, with no code change: point the admin function at both secrets, `APP_SECRETS_ID=cap/prod/admin,cap/lti-dev` (a name is taken from the one secret that has it; a test covers this), let its role read both, and set the grade client's non-secret settings on it as on the student function: `LTI_CLIENT_ID`, `LTI_TOKEN_URL`, `LTI_KEY_ID` and `LTI_GRADE_HOST_ALLOWLIST`. It needs none of the launch settings (`LTI_REDIRECT_URI`, `FRONTEND_URL`, and so on). Without the allowlist the grade client refuses to post (the host check runs before any request), so a missing setting fails closed with a named reason.
+
+What this costs, stated plainly:
+- A second function now holds the Canvas key, so the key's exposure doubles from one function to two. Anyone who can read the function's configuration or run code in it could sign Canvas requests. The key is the **dev** key today, and its secret (`cap/lti-dev`) was already readable by Aliyah and the student function's role.
+- Over HTTP the button can do very little. It takes no input: it only re-sends grades that are already owed, from stored records, to the allowed Canvas hosts. Someone with the team passkey cannot choose a score, a learner or a destination through it.
+- It still relies on the shared team passkey (§4), so replacing that with individual sign-in matters more than before.
+- Retry posts whatever the record says is owed. Finding 33 (a later failing attempt can overwrite an owed pass, so a retry could post 0.0) applies to the button exactly as it does to relaunch; it is fixed in the B4 follow-up, not here.
+
+The cleaner alternative (the admin function asks the student function to retry, so only one function holds the key) is still available and would reverse this decision at no cost to the interface. It is not built.
 
 ## 4. What this does not fix
 

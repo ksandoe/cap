@@ -12,7 +12,7 @@ One secret is one permission boundary: whoever can read any of it reads all of i
 |---|---|---|
 | **`cap/prod/admin`** (the admin function's secrets; created when the admin app moves to its own function, `docs/decisions/2026-12-admin-split.md`) | `ADMIN_JWT_SECRET` (its own value, never equal to `SESSION_JWT_SECRET`), `ADMIN_PASSKEY`, `OPENAI_API_KEY` | The **admin** function's role, and Kent and Devin. **Not** the student function. |
 | **`cap/prod/app`** (the student function's runtime secrets; `ADMIN_PASSKEY` moves to `cap/prod/admin` when the admin function is deployed) | `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `ADMIN_PASSKEY`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL` (only if it holds a password) | The function's role, and Kent and Devin. **Nobody else.** |
-| **`cap/lti-dev`** (the Canvas key) | `LTI_PRIVATE_KEY`: the tool's **private key for the dev Canvas instance** (a PEM, multi-line), for grade return | The function's role, and **Aliyah** (read-only), because she builds the grade-return code |
+| **`cap/lti-dev`** (the Canvas key) | `LTI_PRIVATE_KEY`: the tool's **private key for the dev Canvas instance** (a PEM, multi-line), for grade return | The student function's role, the **admin function's** role (manual grade retry, decision note `2026-12-admin-split.md` §3), and **Aliyah** (read-only), because she builds the grade-return code |
 
 - Production Canvas will get its own key pair and its own deployment, so its key will be a separate secret (for example `cap/lti-prod`) that Aliyah does not read.
 - The function names both: `APP_SECRETS_ID` = `cap/prod/app,cap/lti-dev` (comma-separated, names or ARNs).

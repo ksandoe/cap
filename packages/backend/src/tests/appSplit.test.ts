@@ -287,6 +287,28 @@ describe('what each function says it cannot start without', () => {
         .rejects.toThrow(/SESSION_JWT_SECRET/);
     } finally { spies.forEach(s => s.mockRestore()); }
   });
+  it('the admin function can hold the Canvas key too: two secrets, each name from the one that has it, and no warning', async () => {
+    // Manual "retry all pending grades" signs with LTI_PRIVATE_KEY, so the admin function is
+    // pointed at its own secret AND the Canvas-key secret (decision note section 3).
+    const actual = await vi.importActual<typeof import('../config/secretsManager')>('../config/secretsManager');
+    const PEM = '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n';
+    const byName: Record<string, object> = {
+      'cap/prod/admin': { ADMIN_JWT_SECRET: REAL_C, ADMIN_PASSKEY: 'a passkey' },
+      'cap/lti-dev':    { LTI_PRIVATE_KEY: PEM },
+    };
+    const client = { send: async (cmd: any) => ({ SecretString: JSON.stringify(byName[cmd.input.SecretId]) }) };
+    const env = { USE_LOCAL_DB: 'false', APP_SECRETS_ID: 'cap/prod/admin,cap/lti-dev' } as NodeJS.ProcessEnv;
+    const spies = (['log', 'warn', 'error'] as const).map(m => vi.spyOn(console, m).mockImplementation(() => {}));
+    try {
+      await actual.loadSecretsIntoEnv({ env, client: client as any, required: actual.ADMIN_REQUIRED_SECRET_KEYS });
+      expect(env.ADMIN_JWT_SECRET).toBe(REAL_C);
+      expect(env.LTI_PRIVATE_KEY).toBe(PEM);
+      expect(env.SESSION_JWT_SECRET).toBeUndefined();          // still no student secret
+      spies.forEach(s => s.mockClear());
+      api.assertProductionSecrets({ ...env, USE_LOCAL_DB: 'false' } as NodeJS.ProcessEnv, 'admin');
+      expect((console.warn as any).mock.calls.flat().join(' ')).not.toMatch(/LTI_PRIVATE_KEY|Canvas/);
+    } finally { spies.forEach(s => s.mockRestore()); }
+  });
 });
 
 describe('separate bundles', () => {
