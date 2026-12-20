@@ -60,7 +60,7 @@ export interface RecipeDraft {
   /** Null until Module basics sets it (or a published recipe is loaded). */
   moduleId?:       string;
   title:           string;
-  /** Optional attribution — the name the author typed at passkey login. */
+  /** Optional attribution — the author's email, from their admin account. */
   owner?:          string;
   sections:        Record<AuthoringSectionId, SectionStatus>;
   /** Partial recipe fields, keyed like Recipe (minus versioning fields). */

@@ -1,5 +1,7 @@
 # AWS Amplify — Frontend deployments
 
+> **Not in use (2026-12-20).** The apps are not hosted on Amplify. Each Lambda function serves its own app from its own zip (student: `public/student`; admin: `public/admin`), see `infra/lambda.md` and `infra/aws-setup.md` §3b. This page describes an earlier idea and is kept only in case the apps are ever moved to separate hosting. Do not follow it for the current deployment.
+
 Two separate Amplify apps share one backend (API Gateway + Lambda).
 
 ## Student App

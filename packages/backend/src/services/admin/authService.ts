@@ -1,53 +1,73 @@
 /**
- * authService.ts — Admin App authentication.
+ * authService.ts — the admin app's sign-in routes (public within /admin) and "who am I".
  *
- * v3 interim: a single shared team passkey (ADMIN_PASSKEY env var) grants
- * full admin access. Colleagues type the passkey plus an optional name for
- * audit attribution; the issued JWT carries role 'admin', which satisfies
- * every existing requireRole gate.
+ *   GET  /admin/auth/config   → how the app signs in: { mode: 'cognito', domain, clientId } (the page
+ *                               sends the person to Cognito), { mode: 'dev' } (local development
+ *                               only), or { mode: 'unconfigured' }. Nothing here is secret.
+ *   POST /admin/auth/cognito  { idToken }  → { token, email, roles }. The Cognito ID token is
+ *                               verified (signature, pool, app client, ID token, verified email);
+ *                               the person's account then decides: none → 403 NO_ACCOUNT,
+ *                               disabled → 403 ACCOUNT_INACTIVE.
+ *   POST /admin/auth/dev      { email }    → the same, for local development ONLY (404 anywhere else).
+ *   GET  /admin/me            → { email, roles } for the signed-in person
  *
- * Long-term design (deferred): OTP sign-on — email → one-time code → JWT —
- * with per-user accounts in the Aurora admin_users table and role-based
- * auth (author | instructor | researcher | admin) managed by a superadmin.
- * The role claim, requireRole middleware, and admin_users schema already
- * support that model; this handler is the only piece that changes.
+ * Roles and rules are in accountService.ts and docs/decisions/2026-12-admin-roles.md.
  */
-import { Request, Response } from 'express';
-import { issueSessionToken }   from '../identity/sessionToken';
-import { platformConfigDb }    from '../../db/platformConfigDb';
-import { logger }              from '../eventLogger';
-import { EVENTS }              from '@cap/shared';
+import type { Request, Response } from 'express';
+import { cognitoConfig, verifyCognitoIdToken } from '../identity/cognito';
+import { isLocalDevelopment } from '../../config/secrets';
+import { signInAs, type SignInResult } from './accountService';
+import { logger } from '../eventLogger';
+import { EVENTS } from '@cap/shared';
 
-export async function handleAdminLogin(req: Request, res: Response): Promise<void> {
-  const { passkey, name } = req.body ?? {};
-  if (!passkey || typeof passkey !== 'string') {
-    res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'passkey required.' } });
+const NO_ACCOUNT_MESSAGE = 'You signed in, but this address has no CAP admin account. Ask an admin to add it.';
+const INACTIVE_MESSAGE   = 'This CAP admin account is disabled. Ask an admin.';
+
+function answer(res: Response, r: SignInResult): void {
+  if (r.ok) {
+    res.json({ token: r.token, email: r.user.email, roles: r.user.roles });
     return;
   }
+  const inactive = r.code === 'ACCOUNT_INACTIVE';
+  res.status(403).json({ error: { code: r.code, message: inactive ? INACTIVE_MESSAGE : NO_ACCOUNT_MESSAGE } });
+}
 
-  // Stored override (set via Admin → Platform settings) wins over the env
-  // var; the env var is the bootstrap/default.
-  const expected = await platformConfigDb.passkey();
-  if (expected === null) {
-    // A deployed function with no passkey of its own (or only the public development
-    // default): refuse everyone rather than accept a passkey that is written in the source.
-    logger.error(EVENTS.ADMIN_SIGNIN_NOT_CONFIGURED, { hint: 'set ADMIN_PASSKEY on the function' });
+export function handleAuthConfig(_req: Request, res: Response): void {
+  const c = cognitoConfig();
+  if (c) res.json({ mode: 'cognito', domain: c.domain, clientId: c.clientId });
+  else if (isLocalDevelopment()) res.json({ mode: 'dev' });
+  else res.json({ mode: 'unconfigured' });
+}
+
+export async function handleCognitoSignIn(req: Request, res: Response): Promise<void> {
+  const c = cognitoConfig();
+  if (!c) {
+    logger.error(EVENTS.ADMIN_SIGNIN_NOT_CONFIGURED, { hint: 'set COGNITO_USER_POOL_ID, COGNITO_CLIENT_ID and COGNITO_DOMAIN on the admin function' });
     res.status(503).json({ error: { code: 'ADMIN_NOT_CONFIGURED', message: 'Admin sign-in is not set up on this server.' } });
     return;
   }
-  if (passkey !== expected) {
-    res.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Incorrect passkey.' } });
+  const idToken = req.body?.idToken;
+  let email: string;
+  try {
+    if (typeof idToken !== 'string' || idToken.length > 8192) throw new Error('no token');
+    email = (await verifyCognitoIdToken(idToken, c)).email;
+  } catch {
+    logger.warn(EVENTS.ADMIN_SIGNIN_FAILED, { account: 'unknown', reason: 'invalid-token' });
+    res.status(401).json({ error: { code: 'INVALID_SIGN_IN', message: 'That sign-in could not be verified. Try again.' } });
     return;
   }
+  answer(res, await signInAs(email));
+}
 
-  const who = typeof name === 'string' && name.trim() ? name.trim() : 'team';
-  const token = await issueSessionToken({
-    sessionId:    `admin_${who}`,
-    tempUserId:   who,
-    moduleId:     '',
-    currentPhase: 0,
-    role:         'admin',
-  });
+export async function handleDevSignIn(req: Request, res: Response): Promise<void> {
+  if (!isLocalDevelopment()) {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found.' } });
+    return;
+  }
+  answer(res, await signInAs(req.body?.email));
+}
 
-  res.json({ token, role: 'admin', name: who });
+export function handleMe(req: Request, res: Response): void {
+  const s = req.session as any;
+  res.json({ email: s.email, roles: s.roles });
 }

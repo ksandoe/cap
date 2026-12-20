@@ -15,7 +15,7 @@
  *     commas ("cap/prod/app,cap/lti-dev"); each is a name or an ARN. With it unset (tests, a
  *     function not yet migrated) nothing changes.
  *   - Each secret is one JSON object of string values, for example
- *     {"SESSION_JWT_SECRET": "...", "ADMIN_PASSKEY": "..."}.
+ *     {"SESSION_JWT_SECRET": "...", "OPENAI_API_KEY": "..."}.
  *   - Each value is copied into process.env, so the rest of the code reads settings exactly
  *     as before. This runs before the app module is imported (lambda/bootstrap.ts, and the
  *     local server in app.ts), so the start-up check in config/secrets.ts sees the values.
@@ -53,7 +53,7 @@ import { isLocalDevelopment } from './secrets';
 export const SECRET_KEYS = [
   'SESSION_JWT_SECRET',
   'LEARNER_KEY_SECRET',
-  'ADMIN_PASSKEY',
+  'ADMIN_JWT_SECRET',
   'OPENAI_API_KEY',
   'SAP_CLIENT_SECRET',
   'DATABASE_URL',
@@ -62,6 +62,9 @@ export const SECRET_KEYS = [
 
 /** Names a deployed function cannot start safely without (see assertProductionSecrets). */
 export const REQUIRED_SECRET_KEYS = ['SESSION_JWT_SECRET', 'LEARNER_KEY_SECRET'] as const;
+
+/** What the admin function cannot start safely without. */
+export const ADMIN_REQUIRED_SECRET_KEYS = ['ADMIN_JWT_SECRET'] as const;
 
 export interface SecretsClientLike {
   send(command: unknown): Promise<{ SecretString?: string; SecretBinary?: unknown }>;
@@ -138,9 +141,10 @@ async function readSecret(id: string, client: SecretsClientLike): Promise<ReadSe
 }
 
 export async function loadSecretsIntoEnv(
-  opts: { env?: NodeJS.ProcessEnv; client?: SecretsClientLike } = {},
+  opts: { env?: NodeJS.ProcessEnv; client?: SecretsClientLike; required?: readonly string[] } = {},
 ): Promise<SecretsLoadResult> {
   const env = opts.env ?? process.env;
+  const requiredKeys: readonly string[] = opts.required ?? REQUIRED_SECRET_KEYS;
   const ids = parseSecretIds(env.APP_SECRETS_ID);
   if (!ids.length) return { source: 'none', secretIds: [], fromSecret: [], keptFromEnv: [], ignored: [], problems: [] };
 
@@ -195,7 +199,7 @@ export async function loadSecretsIntoEnv(
   //    next request try again, so a fixed secret needs no redeploy. Anything else that is broken
   //    has already been logged above and the app carries on.
   if (!isLocalDevelopment(env)) {
-    const missing = REQUIRED_SECRET_KEYS.filter(name => !env[name]?.trim());
+    const missing = requiredKeys.filter(name => !env[name]?.trim());
     if (missing.length) {
       throw failure(`${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} required and not set in the environment `
         + `or in any of the secrets named by APP_SECRETS_ID. ${problems.length ? `Problems: ${problems.join(' ')}` : ''}`.trim());

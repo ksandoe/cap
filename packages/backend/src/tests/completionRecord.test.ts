@@ -49,6 +49,7 @@ let api: {
   listPendingGrades: typeof import('../services/grade/completionService')['listPendingGrades'];
   recordRef: typeof import('../services/grade/completionService')['recordRef'];
   issueSessionToken: (p: any) => Promise<string>;
+  issueAdminToken: (email: string) => Promise<string>;
 };
 
 beforeAll(async () => {
@@ -59,6 +60,7 @@ beforeAll(async () => {
   const orchestrator        = await import('../services/orchestrator/orchestratorService');
   const completion          = await import('../services/grade/completionService');
   const { issueSessionToken } = await import('../services/identity/sessionToken');
+  const { issueAdminToken }   = await import('../services/identity/adminToken');
   seedLocalStore();
   api = {
     createSession: orchestrator.createSession as any, sessionDb, completionDb,
@@ -66,7 +68,7 @@ beforeAll(async () => {
     retryAllPendingGrades: completion.retryAllPendingGrades,
     listPendingGrades: completion.listPendingGrades,
     recordRef: completion.recordRef,
-    issueSessionToken,
+    issueSessionToken, issueAdminToken,
   };
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -299,21 +301,17 @@ describe('scrubbing and status', () => {
 });
 
 describe('admin grade routes', () => {
-  const adminToken = () => api.issueSessionToken({
-    sessionId: 'admin_test', tempUserId: 'tester', moduleId: '',
-    currentPhase: 0, role: 'admin',
-  });
-  const instructorToken = () => api.issueSessionToken({
-    sessionId: 'inst_test', tempUserId: 'tester', moduleId: '',
-    currentPhase: 0, role: 'instructor',
-  });
+  // Seeded local accounts: admin@cap.local holds only 'admin', instructor@cap.local only 'instructor'.
+  const adminToken = () => api.issueAdminToken('admin@cap.local');
+  const instructorToken = () => api.issueAdminToken('instructor@cap.local');
 
   it('reject non-admin and anonymous callers on both endpoints', async () => {
     const student = await launch(`cr-admin-${++counter}`);   // a student token (no role)
     for (const [method, path] of [['GET', '/admin/grades/pending'], ['POST', '/admin/grades/retry-pending']] as const) {
       expect((await fetch(`${base}${path}`, { method })).status, `${method} anonymous`).toBe(401);
+      // A student token is not an admin token at all (another secret, no admin audience): 401, not 403.
       expect((await fetch(`${base}${path}`, { method, headers: { Authorization: `Bearer ${student}` } })).status,
-        `${method} student`).toBe(403);
+        `${method} student`).toBe(401);
       expect((await fetch(`${base}${path}`, { method, headers: { Authorization: `Bearer ${await instructorToken()}` } })).status,
         `${method} instructor`).toBe(403);
     }

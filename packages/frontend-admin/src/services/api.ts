@@ -12,6 +12,11 @@ export const API_BASE = (import.meta as any).env?.VITE_API_URL
   ?? (typeof window !== 'undefined' && /^(localhost|127\.)/.test(window.location.hostname) ? '/api' : '');
 const BASE = API_BASE;
 
+export interface AccountRow {
+  email: string; roles: string[]; active: boolean;
+  createdAt: string; createdBy: string; updatedAt?: string; updatedBy?: string; lastSignInAt?: string;
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = useAuthStore.getState().token;
   let resp: Response;
@@ -53,11 +58,11 @@ export const adminApi = {
     generate:    (body: any)        => request<{ generated: any; draft?: any }>('POST', '/admin/authoring/generate', body),
   },
   recipe: {
-    list:          ()                 => request<{ recipes: any[] }>('GET', '/recipe'),
-    get:           (moduleId: string) => request<any>('GET',  `/recipe/${moduleId}`),
-    listVersions:  (moduleId: string) => request<any>('GET',  `/recipe/${moduleId}/list`),
-    save:          (recipe: any)      => request<any>('POST', '/recipe', recipe),
-    previewCheckin:(moduleId: string, recipe?: any) => request<{ questions: any[] }>('POST', `/recipe/${moduleId}/preview-checkin`, recipe ? { recipe } : {}),
+    list:          ()                 => request<{ recipes: any[] }>('GET', '/admin/recipe'),
+    get:           (moduleId: string) => request<any>('GET',  `/admin/recipe/${moduleId}`),
+    listVersions:  (moduleId: string) => request<any>('GET',  `/admin/recipe/${moduleId}/list`),
+    save:          (recipe: any)      => request<any>('POST', '/admin/recipe', recipe),
+    previewCheckin:(moduleId: string, recipe?: any) => request<{ questions: any[] }>('POST', `/admin/recipe/${moduleId}/preview-checkin`, recipe ? { recipe } : {}),
   },
   sessions: {
     list:        (moduleId: string)   => request<any>('GET',  `/admin/sessions?moduleId=${moduleId}`),
@@ -91,12 +96,16 @@ export const adminApi = {
       query: (params: any)            => request<any>('POST', '/admin/audit-log/query', params),
     },
     health:    ()                     => request<any>('GET',  '/admin/health'),
+    accounts: {
+      list:   ()                                            => request<{ accounts: AccountRow[] }>('GET', '/admin/accounts'),
+      create: (email: string, roles: string[])              => request<{ account: AccountRow }>('POST', '/admin/accounts', { email, roles }),
+      update: (email: string, patch: { roles?: string[]; active?: boolean }) =>
+                request<{ account: AccountRow }>('PUT', `/admin/accounts/${encodeURIComponent(email)}`, patch),
+    },
     platform: {
       get:          ()                => request<any>('GET',    '/admin/platform'),
       saveRubric:   (rubric: any[])   => request<any>('PUT',    '/admin/platform/rubric', { rubric }),
       resetRubric:  ()                => request<any>('DELETE', '/admin/platform/rubric'),
-      savePasskey:  (passkey: string) => request<any>('PUT',    '/admin/platform/passkey', { passkey }),
-      resetPasskey: ()                => request<any>('DELETE', '/admin/platform/passkey'),
     },
     irbConfig: {
       get:  (moduleId: string)        => request<any>('GET',  `/admin/irb-config/${moduleId}`),

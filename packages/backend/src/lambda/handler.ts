@@ -1,5 +1,6 @@
 /**
- * handler.ts — AWS Lambda entry point
+ * handler.ts — AWS Lambda entry point for the STUDENT function (the admin function is
+ * adminHandler.ts).
  *
  * Loads the secrets from Secrets Manager (when APP_SECRETS_ID is set), then imports the
  * Express app and wraps it with serverless-http. The app is imported only AFTER the secrets
@@ -13,7 +14,7 @@ import { makeHandler } from './bootstrap';
 export const handler = makeHandler({
   loadSecrets: () => loadSecretsIntoEnv(),
   build: async () => {
-    const { app } = await import('../app');
+    const { app } = await import('../studentApp');
     return serverless(app, { binary: ['image/*'] }) as any;
   },
 });

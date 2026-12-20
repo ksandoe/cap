@@ -11,16 +11,19 @@ import { Link } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
 import { SECTIONS } from '../config/sections';
 import { SoonTag } from '../components/PlannedPage';
+import { useAuthStore, holdsAny } from '../store/authStore';
 
 export function DashboardPage() {
+  const roles = useAuthStore(s => s.roles);
+  const sections = SECTIONS.filter(s => holdsAny(roles, [s.role]));
   return (
     <AppShell>
       <h2 style={{ color: '#1e6b34', marginBottom: 4 }}>CAP Admin</h2>
       <p style={{ color: '#888', fontSize: 14, marginBottom: 24 }}>
-        One login, all areas — pick a section below.
+        Your sections, by the roles on your account.
       </p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
-        {SECTIONS.map(s => (
+        {sections.map(s => (
           <div key={s.title} style={{ border: '1px solid #ddd', borderRadius: 6, overflow: 'hidden' }}>
             <div style={{ background: '#E9F5EC', padding: '12px 16px',
               fontWeight: 600, fontSize: 14, color: '#1e6b34' }}>

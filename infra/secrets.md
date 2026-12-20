@@ -10,8 +10,9 @@ One secret is one permission boundary: whoever can read any of it reads all of i
 
 | Secret | Holds | Who can read it |
 |---|---|---|
-| **`cap/prod/app`** (the runtime secrets) | `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `ADMIN_PASSKEY`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL` (only if it holds a password) | The function's role, and Kent and Devin. **Nobody else.** |
-| **`cap/lti-dev`** (the Canvas key) | `LTI_PRIVATE_KEY`: the tool's **private key for the dev Canvas instance** (a PEM, multi-line), for grade return | The function's role, and **Aliyah** (read-only), because she builds the grade-return code |
+| **`cap/prod/admin`** (the admin function's secrets; created when the admin app moves to its own function, `docs/decisions/2026-12-admin-split.md`) | `ADMIN_JWT_SECRET` (its own value, never equal to `SESSION_JWT_SECRET`), `OPENAI_API_KEY` | The **admin** function's role, and Kent and Devin. **Not** the student function. |
+| **`cap/prod/app`** (the student function's runtime secrets; any `ADMIN_PASSKEY` here is obsolete and should be removed: the passkey no longer exists) | `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL` (only if it holds a password) | The function's role, and Kent and Devin. **Nobody else.** |
+| **`cap/lti-dev`** (the Canvas key) | `LTI_PRIVATE_KEY`: the tool's **private key for the dev Canvas instance** (a PEM, multi-line), for grade return | The student function's role, the **admin function's** role (manual grade retry, decision note `2026-12-admin-split.md` §3), and **Aliyah** (read-only), because she builds the grade-return code |
 
 - Production Canvas will get its own key pair and its own deployment, so its key will be a separate secret (for example `cap/lti-prod`) that Aliyah does not read.
 - The function names both: `APP_SECRETS_ID` = `cap/prod/app,cap/lti-dev` (comma-separated, names or ARNs).
@@ -19,11 +20,11 @@ One secret is one permission boundary: whoever can read any of it reads all of i
 - `SESSION_JWT_SECRET` rotating signs everyone out. **Never change `LEARNER_KEY_SECRET` once real students have launched.**
 
 ## The rules the loader follows
-- Only these names are accepted from a secret: `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `ADMIN_PASSKEY`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL`, `LTI_PRIVATE_KEY`. Anything else is ignored and named in a log line, so a secret can never switch on `USE_LOCAL_DB` or repoint a table.
+- Only these names are accepted from a secret: `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `ADMIN_JWT_SECRET`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL`, `LTI_PRIVATE_KEY`. Anything else is ignored (a leftover `ADMIN_PASSKEY` included) and named in a log line, so a secret can never switch on `USE_LOCAL_DB` or repoint a table.
 - **A name may be in only one secret.** The same name in two is applied from neither, and logged naming both, so it is never unclear which value is used.
 - A variable already set on the function wins over a secret, so you can move values one at a time. A stale one is reported by name.
 - **A broken secret does not stop the app, unless the app cannot start safely without it.** A secret that cannot be read, is not text, is not valid JSON or is not an object is skipped. A single value that is not a non-empty text value (a key stored as a nested object, a `null`, an empty string) is skipped on its own, and the rest of its secret still applies. A name found in two secrets is applied from neither. Each is logged as `[secrets] ERROR: ...`, naming the secret or setting and the problem.
-- **The exception is the two settings a deployed function must have:** `SESSION_JWT_SECRET` and `LEARNER_KEY_SECRET` (they have public defaults in the source, so they must never be missing). If either is still missing from the function's environment after loading, requests fail with an error naming it, until it is fixed. The next request tries again, so no redeploy is needed. Everything else (`LTI_PRIVATE_KEY`, `OPENAI_API_KEY`, `ADMIN_PASSKEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL`) has no public default and fails clearly where it is used, so a problem there never takes the site down.
+- **The exception is the two settings a deployed function must have:** `SESSION_JWT_SECRET` and `LEARNER_KEY_SECRET` (they have public defaults in the source, so they must never be missing). If either is still missing from the function's environment after loading, requests fail with an error naming it, until it is fixed. The next request tries again, so no redeploy is needed. Everything else (`LTI_PRIVATE_KEY`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL`) has no public default and fails clearly where it is used, so a problem there never takes the site down.
 - **A skipped secret is fixed by a new function instance.** After correcting a secret that was skipped, make any harmless configuration change to the function (edit a non-secret variable) so new instances read it.
 - Only names are logged, never values, and AWS's own error text is never echoed.
 
@@ -33,7 +34,6 @@ One secret is one permission boundary: whoever can read any of it reads all of i
    {
      "SESSION_JWT_SECRET": "<a long random value>",
      "LEARNER_KEY_SECRET": "<EXACTLY the value the function uses today: do not generate a new one>",
-     "ADMIN_PASSKEY": "<the team passkey>",
      "OPENAI_API_KEY": "<the key>"
    }
    ```
@@ -72,7 +72,7 @@ One secret is one permission boundary: whoever can read any of it reads all of i
 ## Moving the values, one at a time
 Delete one sensitive variable from the function (Environment variables, Edit), then test. The log line moves that name from "also set as environment variables" to "from ...". Suggested order, easiest to check first:
 1. `OPENAI_API_KEY`: test a check-in or conversation.
-2. `ADMIN_PASSKEY`: sign in to the admin app.
+2. (There is no admin passkey any more; admin sign-in uses Cognito, whose settings are not secrets, and needs no secret beyond `ADMIN_JWT_SECRET`.)
 3. `SESSION_JWT_SECRET`: everyone is signed out (harmless now); launch from Canvas again.
 4. `LEARNER_KEY_SECRET` last: relaunch as the same Canvas test user and confirm the saved session still resumes. A fresh, empty session means the value in the secret differs from the old one: put the variable back and fix the secret.
 

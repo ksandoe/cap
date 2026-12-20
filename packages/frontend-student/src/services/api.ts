@@ -84,6 +84,5 @@ export const api = {
   },
   recipe: {
     get:  (moduleId: string)   => request<any>('GET',  `/recipe/${moduleId}`),
-    save: (recipe: any)        => request<any>('POST', '/recipe', recipe),
   },
 };

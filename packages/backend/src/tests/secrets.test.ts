@@ -1,17 +1,14 @@
 /**
  * secrets.test.ts — Secrets with a built-in default work only in local development.
  *
- * SESSION_JWT_SECRET, LEARNER_KEY_SECRET and ADMIN_PASSKEY used to fall back to a default
+ * SESSION_JWT_SECRET, LEARNER_KEY_SECRET and ADMIN_JWT_SECRET used to fall back to a default
  * written in the source when missing. On a deployed function that went unnoticed, and a
- * token signed with the public default (an admin token included) or the public passkey
- * would have been accepted. Guarantees:
+ * token signed with the public default (an admin token included) would have been accepted. Guarantees:
  *   1. Local development (USE_LOCAL_DB=true) keeps the defaults.
  *   2. Anywhere else a missing, blank, or public-default value is refused, by name, and
  *      no message contains a value.
  *   3. A token forged with the public default is rejected by a function with a real secret.
- *   4. Admin sign-in is refused (503) when no passkey is configured, even if the attempt is
- *      the public default passkey.
- *   5. The startup check names what is missing and never prints a value.
+ *   4. The startup check names what is missing and never prints a value.
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import fs from 'fs';
@@ -19,7 +16,7 @@ import os from 'os';
 import path from 'path';
 import { SignJWT } from 'jose';
 import {
-  DEV_DEFAULTS, isLocalDevelopment, requireSecret, resolvePasskey, assertProductionSecrets,
+  DEV_DEFAULTS, isLocalDevelopment, requireSecret, assertProductionSecrets,
 } from '../config/secrets';
 
 process.env.USE_LOCAL_DB       = 'true';
@@ -87,30 +84,6 @@ describe('requireSecret', () => {
   });
 });
 
-describe('resolvePasskey', () => {
-  it('uses the dev default in local development when nothing is set', () => {
-    expect(resolvePasskey(undefined, local())).toBe(DEV_DEFAULTS.ADMIN_PASSKEY);
-  });
-
-  it('prefers a stored override, then the environment variable', () => {
-    expect(resolvePasskey('stored-pass', deployed({ ADMIN_PASSKEY: 'env-pass' }))).toBe('stored-pass');
-    expect(resolvePasskey('', deployed({ ADMIN_PASSKEY: 'env-pass' }))).toBe('env-pass');       // a reset override
-    expect(resolvePasskey(null, deployed({ ADMIN_PASSKEY: 'env-pass' }))).toBe('env-pass');
-    expect(resolvePasskey(undefined, local({ ADMIN_PASSKEY: 'env-pass' }))).toBe('env-pass');
-  });
-
-  it('is null on a deployed function with no passkey, so sign-in is refused', () => {
-    expect(resolvePasskey(undefined, deployed())).toBeNull();
-    expect(resolvePasskey('', deployed({ ADMIN_PASSKEY: '  ' }))).toBeNull();
-    expect(resolvePasskey(undefined, env({}))).toBeNull();
-  });
-
-  it('is null on a deployed function whose passkey is the public default', () => {
-    expect(resolvePasskey(undefined, deployed({ ADMIN_PASSKEY: DEV_DEFAULTS.ADMIN_PASSKEY }))).toBeNull();
-    expect(resolvePasskey(DEV_DEFAULTS.ADMIN_PASSKEY, deployed())).toBeNull();
-  });
-});
-
 describe('the startup check', () => {
   it('does nothing in local development', () => {
     expect(() => assertProductionSecrets(local())).not.toThrow();
@@ -119,7 +92,7 @@ describe('the startup check', () => {
   it('passes on a deployed function with both secrets set', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      expect(() => assertProductionSecrets(deployed({ SESSION_JWT_SECRET: REAL, LEARNER_KEY_SECRET: REAL }))).not.toThrow();
+      expect(() => assertProductionSecrets(deployed({ SESSION_JWT_SECRET: REAL, LEARNER_KEY_SECRET: REAL }), 'student')).not.toThrow();
       expect(warn).not.toHaveBeenCalled();
     } finally { warn.mockRestore(); }
   });
@@ -142,7 +115,7 @@ describe('the startup check', () => {
   it('warns about a short secret by name but still starts', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      expect(() => assertProductionSecrets(deployed({ SESSION_JWT_SECRET: 'short', LEARNER_KEY_SECRET: REAL }))).not.toThrow();
+      expect(() => assertProductionSecrets(deployed({ SESSION_JWT_SECRET: 'short', LEARNER_KEY_SECRET: REAL }), 'student')).not.toThrow();
       expect(JSON.stringify(warn.mock.calls)).toContain('SESSION_JWT_SECRET');
       expect(JSON.stringify(warn.mock.calls)).not.toContain('short"');   // never the value itself
     } finally { warn.mockRestore(); }
@@ -206,34 +179,3 @@ describe('learner keys', () => {
   });
 });
 
-describe('admin sign-in', () => {
-  let handleAdminLogin: typeof import('../services/admin/authService')['handleAdminLogin'];
-  let platformConfigDb: typeof import('../db/platformConfigDb')['platformConfigDb'];
-  beforeAll(async () => {
-    ({ handleAdminLogin }  = await import('../services/admin/authService'));
-    ({ platformConfigDb }  = await import('../db/platformConfigDb'));
-  });
-
-  const login = async (passkey: string, expected: string | null) => {
-    const spy = vi.spyOn(platformConfigDb, 'passkey').mockResolvedValue(expected);
-    let status = 200; let body: any;
-    const res: any = { status(c: number) { status = c; return res; }, json(b: any) { body = b; return res; } };
-    try { await handleAdminLogin({ body: { passkey } } as any, res); }
-    finally { spy.mockRestore(); }
-    return { status, body };
-  };
-
-  it('is refused with a 503 when no passkey is configured, even for the public default passkey', async () => {
-    const r = await login(DEV_DEFAULTS.ADMIN_PASSKEY, null);
-    expect(r.status).toBe(503);
-    expect(r.body.error.code).toBe('ADMIN_NOT_CONFIGURED');
-    expect(r.body.token).toBeUndefined();
-  });
-
-  it('rejects a wrong passkey and accepts the right one', async () => {
-    expect((await login('wrong', 'right-passkey')).status).toBe(401);
-    const ok = await login('right-passkey', 'right-passkey');
-    expect(ok.status).toBe(200);
-    expect(ok.body.role).toBe('admin');
-  });
-});

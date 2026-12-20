@@ -1,21 +1,30 @@
 /**
  * recipe.ts — Instructional recipe routes
  *
- * GET  /recipe/:moduleId         — Get active recipe for a module
- * POST /recipe                   — Create or update a recipe (authoring mode)
- * GET  /recipe/:moduleId/list    — List versions for a module
+ * Student function:
+ *   GET  /recipe/:moduleId              — the active recipe for a module (the wizard needs it)
+ *
+ * Admin function (mounted at /admin/recipe, behind the admin token):
+ *   GET  /admin/recipe                  — every recipe version across modules
+ *   POST /admin/recipe                  — create or update a recipe (authoring mode)
+ *   GET  /admin/recipe/:moduleId        — the active recipe for a module
+ *   GET  /admin/recipe/:moduleId/list   — list versions for a module
+ *   POST /admin/recipe/:moduleId/preview-checkin
+ *
+ * Authoring is not mounted on the student function at all.
  */
-import { Router } from 'express';
 import { asyncRouter } from '../middleware/asyncRouter';
 import { requireRole } from '../middleware/requireRole';
 import { getRecipe, upsertRecipe, listVersions, previewCheckin, listAllRecipes } from '../services/assessment/recipeService';
 
+/** Student function: read the active recipe only. */
 export const recipeRouter = asyncRouter();
+recipeRouter.get('/:moduleId', getRecipe);
 
-// Authoring surface — requires an admin JWT with author/admin role.
-// GET /:moduleId stays open to student session tokens (the wizard needs it).
-recipeRouter.get( '/',                           requireRole(['author','admin']), listAllRecipes);
-recipeRouter.post('/',                           requireRole(['author','admin']), upsertRecipe);
-recipeRouter.post('/:moduleId/preview-checkin',  requireRole(['author','admin']), previewCheckin);
-recipeRouter.get( '/:moduleId',                  getRecipe);
-recipeRouter.get( '/:moduleId/list',             requireRole(['author','admin']), listVersions);
+/** Admin function: the authoring surface, author/admin roles. */
+export const recipeAuthoringRouter = asyncRouter();
+recipeAuthoringRouter.get( '/',                           requireRole(['author']), listAllRecipes);
+recipeAuthoringRouter.post('/',                           requireRole(['author']), upsertRecipe);
+recipeAuthoringRouter.post('/:moduleId/preview-checkin',  requireRole(['author']), previewCheckin);
+recipeAuthoringRouter.get( '/:moduleId',                  requireRole(['author','instructor','researcher']), getRecipe);
+recipeAuthoringRouter.get( '/:moduleId/list',             requireRole(['author']), listVersions);
