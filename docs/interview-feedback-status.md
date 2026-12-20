@@ -53,7 +53,7 @@ platform settings)
 
 - **Canvas LTI + grade return** — launch endpoints exist but remain stubbed (the grade column is simulated locally). Your suggestion that the instructor review/confirm the grade rather than auto-posting is the planned model; real LTI testing is the next integration milestone.
 - **Maintenance plan** — noted as a beyond-pilot requirement.
-- **Admin auth** — interim shared passkey is in place and now rotatable under Admin → Platform settings; per-user OTP sign-on with institutional emails and superadmin-managed roles is the planned model.
+- **Admin auth** — individual accounts with four roles (admin, instructor, researcher, author) and an emailed one-time code replaced the shared passkey on 2026-12-20 (`docs/decisions/2026-12-admin-roles.md`); a second factor or campus single sign-on is a later step.
 
 ---
 
@@ -62,4 +62,4 @@ platform settings)
 1. Master rubric wording — the three dimensions (process understanding, conceptual vocabulary, transfer and reflection) are placeholders for the research team to finalize; the team can now edit them directly under Admin → Platform settings.
 2. Joni: does the generation dialog ask the right focusing questions — and is five sections the right chunking for the wizard?
 3. David: for the LTI pilot, what grade-handling would satisfy campus policy — instructor-reviewed pass/fail, or something else?
-4. Should the passkey rotate per session/semester, or is a single team key acceptable until OTP lands? (It can now be rotated from the admin UI whenever needed.)
+4. ~~Should the passkey rotate?~~ Moot: the shared passkey is gone (individual accounts, 2026-12-20).

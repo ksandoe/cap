@@ -2,8 +2,8 @@
  * App.tsx — Admin App top-level routing
  *
  * The Admin App is a role-gated, directly-accessed application.
- * It is NOT launched via LTI. Users log in via institutional SSO
- * or platform-managed credentials.
+ * It is NOT launched via LTI. A person signs in with their email and a
+ * one-time code sent to it; their account holds one or more roles.
  *
  * Route structure:
  *   /login                    — Login / SSO redirect
@@ -13,7 +13,8 @@
  *   /admin/*                  — Administrator: pool, config, audit log
  *
  * All routes except /login require authentication.
- * Role-based route guards redirect unauthorized users to /login.
+ * Each section is open only to people who hold its role; anyone else is
+ * sent back to the home page, which lists what they may open.
  */
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { LoginPage }        from './pages/LoginPage';
@@ -29,11 +30,19 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
 
-      <Route element={<RequireAuth roles={['author', 'instructor', 'admin', 'researcher']} />}>
+      <Route element={<RequireAuth roles={['author']} />}>
         <Route path="/author/*"     element={<AuthorLayout />} />
+      </Route>
+      <Route element={<RequireAuth roles={['instructor']} />}>
         <Route path="/instructor/*" element={<InstructorLayout />} />
+      </Route>
+      <Route element={<RequireAuth roles={['researcher']} />}>
         <Route path="/researcher/*" element={<ResearcherLayout />} />
+      </Route>
+      <Route element={<RequireAuth roles={['admin']} />}>
         <Route path="/admin/*"      element={<AdminLayout />} />
+      </Route>
+      <Route element={<RequireAuth roles={['admin', 'instructor', 'researcher', 'author']} />}>
         <Route path="/"             element={<DashboardPage />} />
       </Route>
 

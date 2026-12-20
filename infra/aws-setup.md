@@ -102,7 +102,7 @@ DYNAMODB_TABLE_PARAMS=cap-params \
   npx tsx scripts/seed-demo.ts
 
 aws lambda update-function-configuration --function-name cap-demo-api \
-  --environment "Variables={USE_LOCAL_DB=false,DYNAMODB_TABLE_SESSIONS=cap-sessions,DYNAMODB_TABLE_RECIPES=cap-recipes,DYNAMODB_TABLE_SAP_POOL=cap-sap-pool,DYNAMODB_TABLE_PARAMS=cap-params,DYNAMODB_TABLE_MODULE_CONFIG=cap-module-config,DYNAMODB_TABLE_EVALUATIONS=cap-evaluations,DYNAMODB_TABLE_ASSETS=cap-assets,DYNAMODB_TABLE_RECIPE_DRAFTS=cap-recipe-drafts,AWS_REGION=us-east-1,LLM_MODE=openai,OPENAI_API_KEY=<key>,OPENAI_MODEL=gpt-4o-mini,SAP_MODE=stub,CANVAS_MODE=stub,CREDLY_MODE=stub,ENABLE_DEV_ROUTES=true,FRONTEND_URL=https://gtdqd19poa.execute-api.us-east-1.amazonaws.com,SESSION_JWT_SECRET=<secret>,SESSION_TTL_HOURS=24,SAVED_TTL_DAYS=7,ADMIN_PASSKEY=<team-passkey>}"
+  --environment "Variables={USE_LOCAL_DB=false,DYNAMODB_TABLE_SESSIONS=cap-sessions,DYNAMODB_TABLE_RECIPES=cap-recipes,DYNAMODB_TABLE_SAP_POOL=cap-sap-pool,DYNAMODB_TABLE_PARAMS=cap-params,DYNAMODB_TABLE_MODULE_CONFIG=cap-module-config,DYNAMODB_TABLE_EVALUATIONS=cap-evaluations,DYNAMODB_TABLE_ASSETS=cap-assets,DYNAMODB_TABLE_RECIPE_DRAFTS=cap-recipe-drafts,AWS_REGION=us-east-1,LLM_MODE=openai,OPENAI_API_KEY=<key>,OPENAI_MODEL=gpt-4o-mini,SAP_MODE=stub,CANVAS_MODE=stub,CREDLY_MODE=stub,ENABLE_DEV_ROUTES=true,FRONTEND_URL=https://gtdqd19poa.execute-api.us-east-1.amazonaws.com,SESSION_JWT_SECRET=<secret>,SESSION_TTL_HOURS=24,SAVED_TTL_DAYS=7}"
 ```
 
 ## 3b. Deploy a new code bundle
@@ -125,7 +125,15 @@ aws lambda update-function-code --function-name <the admin function's name> \
 
 `pkg-student` holds `bundle.js` and `public/student` only. `pkg-admin` holds `bundle.js` and `public/admin` only. Use `--output none`: the deploy output includes the function's environment variables.
 
-**One-time: creating the admin function** (Kent or Devin; details in `infra/lambda.md` "The admin function" and `infra/secrets.md`): create the secret `cap/prod/admin`; create a role that may read only that secret and `cap/lti-dev` (the Canvas key, for manual grade retry) and use the tables; create the function from `admin.zip` (handler `bundle.handler`, same runtime, memory and timeout); set `APP_SECRETS_ID=cap/prod/admin,cap/lti-dev`, the table names and mode switches, and the grade client's settings (`LTI_CLIENT_ID`, `LTI_TOKEN_URL`, `LTI_KEY_ID`, `LTI_GRADE_HOST_ALLOWLIST`, the same values as the student function); add an API Gateway and a custom domain for it; check sign-in and that the grade list opens. Only then deploy the new student zip and remove `ADMIN_PASSKEY` from `cap/prod/app`.
+**One-time: creating the admin function** (Kent or Devin; details in `infra/lambda.md` "The admin function" and `infra/secrets.md`): create the DynamoDB table `cap-admin-users` (partition key `email`, string; on demand); verify a sender in Amazon SES (a domain such as one on `opennote.org` needs three DKIM CNAME records at the DNS host; SES starts in a sandbox that sends only to verified addresses, so verify each team address until production access is granted); create the secret `cap/prod/admin` (`ADMIN_JWT_SECRET`, `OPENAI_API_KEY`); create a role that may read only that secret and `cap/lti-dev` (the Canvas key, for manual grade retry) use the tables (including `cap-admin-users`) and send mail (`ses:SendEmail` on the sender identity); create the function from `admin.zip` (handler `bundle.handler`, same runtime, memory and timeout); set `APP_SECRETS_ID=cap/prod/admin,cap/lti-dev`, `EMAIL_FROM` (the verified sender), `DYNAMODB_TABLE_ADMIN_USERS=cap-admin-users`, the other table names and mode switches, and the grade client's settings (`LTI_CLIENT_ID`, `LTI_TOKEN_URL`, `LTI_KEY_ID`, `LTI_GRADE_HOST_ALLOWLIST`, the same values as the student function); add an API Gateway and a custom domain for it; add the **first admin** directly in the table (below); sign in with an emailed code and check that the grade list opens; then add the other people and their roles in the admin app (Administration → Accounts & roles). Only then deploy the new student zip and remove any `ADMIN_PASSKEY` left in `cap/prod/app`.
+
+**Adding the first admin** (Devin, once; the address is the person's own, typed here and never committed). Run it with your own AWS sign-in, in the region of the tables:
+
+```powershell
+aws dynamodb put-item --table-name cap-admin-users --condition-expression "attribute_not_exists(email)" --item '{"email":{"S":"name@example.org"},"roles":{"L":[{"S":"admin"},{"S":"instructor"},{"S":"researcher"},{"S":"author"}]},"active":{"BOOL":true},"createdAt":{"S":"2026-12-20T00:00:00.000Z"},"createdBy":{"S":"bootstrap"}}'
+```
+
+The address must be lower case. The same command, with `active` set to true and the roles list restored, is the break-glass if everyone is locked out (use `update-item` if the record exists). Everyone after the first is added in the admin app.
 
 Note: PDF source-material extraction uses `unpdf` precisely because it
 bundles with no external worker file — do not swap back to `pdf-parse`

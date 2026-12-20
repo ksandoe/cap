@@ -15,7 +15,7 @@
  *     commas ("cap/prod/app,cap/lti-dev"); each is a name or an ARN. With it unset (tests, a
  *     function not yet migrated) nothing changes.
  *   - Each secret is one JSON object of string values, for example
- *     {"SESSION_JWT_SECRET": "...", "ADMIN_PASSKEY": "..."}.
+ *     {"SESSION_JWT_SECRET": "...", "OPENAI_API_KEY": "..."}.
  *   - Each value is copied into process.env, so the rest of the code reads settings exactly
  *     as before. This runs before the app module is imported (lambda/bootstrap.ts, and the
  *     local server in app.ts), so the start-up check in config/secrets.ts sees the values.
@@ -53,7 +53,6 @@ import { isLocalDevelopment } from './secrets';
 export const SECRET_KEYS = [
   'SESSION_JWT_SECRET',
   'LEARNER_KEY_SECRET',
-  'ADMIN_PASSKEY',
   'ADMIN_JWT_SECRET',
   'OPENAI_API_KEY',
   'SAP_CLIENT_SECRET',

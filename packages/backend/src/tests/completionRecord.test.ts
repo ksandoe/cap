@@ -49,7 +49,7 @@ let api: {
   listPendingGrades: typeof import('../services/grade/completionService')['listPendingGrades'];
   recordRef: typeof import('../services/grade/completionService')['recordRef'];
   issueSessionToken: (p: any) => Promise<string>;
-  issueAdminToken: (p: any) => Promise<string>;
+  issueAdminToken: (email: string) => Promise<string>;
 };
 
 beforeAll(async () => {
@@ -301,14 +301,9 @@ describe('scrubbing and status', () => {
 });
 
 describe('admin grade routes', () => {
-  const adminToken = () => api.issueAdminToken({
-    sessionId: 'admin_test', tempUserId: 'tester', moduleId: '',
-    currentPhase: 0, role: 'admin',
-  });
-  const instructorToken = () => api.issueAdminToken({
-    sessionId: 'inst_test', tempUserId: 'tester', moduleId: '',
-    currentPhase: 0, role: 'instructor',
-  });
+  // Seeded local accounts: admin@cap.local holds only 'admin', instructor@cap.local only 'instructor'.
+  const adminToken = () => api.issueAdminToken('admin@cap.local');
+  const instructorToken = () => api.issueAdminToken('instructor@cap.local');
 
   it('reject non-admin and anonymous callers on both endpoints', async () => {
     const student = await launch(`cr-admin-${++counter}`);   // a student token (no role)

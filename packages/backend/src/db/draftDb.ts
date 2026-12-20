@@ -5,8 +5,8 @@
  * server-side rather than in browser storage. Drafts are authored content
  * (not student data) and persist until published or discarded.
  *
- * PK: draftId. Under the shared-passkey interim auth all drafts are
- * team-visible — the optional `owner` field gives attribution only.
+ * PK: draftId. All drafts are visible to everyone holding the author role —
+ * the optional `owner` field (the author's email) gives attribution only.
  *
  * When USE_LOCAL_DB=true, delegates to the JSON-file store in
  * localStore.ts so local dev works without AWS.

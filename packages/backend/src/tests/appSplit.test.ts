@@ -43,6 +43,7 @@ const REAL_C = 'c'.repeat(40);
 const deployed = (extra: Record<string, string> = {}): NodeJS.ProcessEnv =>
   ({ USE_LOCAL_DB: 'false', ...extra }) as NodeJS.ProcessEnv;
 
+let mailer: typeof import('../services/email/mailer');
 type Api = {
   buildApp: typeof import('../appBuilder')['buildApp'];
   mountStudentRoutes: typeof import('../studentRoutes')['mountStudentRoutes'];
@@ -70,6 +71,7 @@ beforeAll(async () => {
   const st = await import('../services/identity/sessionToken');
   const at = await import('../services/identity/adminToken');
   const sec = await import('../config/secrets');
+  mailer = await import('../services/email/mailer');
   const { seedLocalStore } = await import('../db/localStore');
   seedLocalStore();
   api = {
@@ -86,41 +88,47 @@ afterAll(() => { student?.close(); admin?.close(); combined?.close(); });
 
 const studentToken = () => api.issueSessionToken({
   sessionId: 's1', tempUserId: 'tu1', moduleId: 'm1', currentPhase: 1 });
-const adminToken = (role: 'admin' | 'author' | 'instructor' | 'researcher' = 'admin') => api.issueAdminToken({
-  sessionId: 'admin_t', tempUserId: 't', moduleId: '', currentPhase: 0, role });
+// The seeded local accounts (db/localStore.ts): one person per role, plus cap@cap.local with all four.
+const adminToken = (role: 'admin' | 'author' | 'instructor' | 'researcher' = 'admin') => api.issueAdminToken(`${role}@cap.local`);
 const get = (base: string, p: string, token?: string) =>
   fetch(base + p, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
 
 describe('admin tokens', () => {
-  it('round-trip with the role, and carry the admin audience and issuer', async () => {
+  it('name a person, and carry the admin audience and issuer', async () => {
     const token = await adminToken('instructor');
     const payload = await api.verifyAdminToken(token);
-    expect(payload.role).toBe('instructor');
-    expect(JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString())).toMatchObject({ aud: 'cap-admin', iss: 'cap' });
+    expect(payload.email).toBe('instructor@cap.local');
+    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    expect(claims).toMatchObject({ aud: 'cap-admin', iss: 'cap', sub: 'instructor@cap.local' });
+    expect(claims.role).toBeUndefined();         // roles are read from the account, never from the token
+    expect(claims.roles).toBeUndefined();
   });
 
   it('are not student tokens: the student verifier refuses one', async () => {
     await expect(api.verifySessionToken(await adminToken())).rejects.toThrow();
   });
 
-  it('are refused when signed with the STUDENT secret, even with a role', async () => {
-    const forged = await api.issueSessionToken({
-      sessionId: 'admin_x', tempUserId: 'x', moduleId: '', currentPhase: 0, role: 'admin' });
+  it('are refused when signed with the STUDENT secret, even naming a real person', async () => {
+    const forged = await new SignJWT({ sessionId: 'admin_x', tempUserId: 'admin@cap.local', moduleId: '', currentPhase: 0, email: 'admin@cap.local' })
+      .setProtectedHeader({ alg: 'HS256' }).setIssuer('cap').setAudience('cap-admin').setSubject('admin@cap.local')
+      .setExpirationTime('1h').sign(secretKey('dev-secret-change-me'));
     await expect(api.verifyAdminToken(forged)).rejects.toThrow();
   });
 
-  it('are refused without the admin audience, without a role, or with an unknown role', async () => {
+  it('are refused without the admin audience, without an email, or when the email and subject differ', async () => {
     const base = { sessionId: 'a', tempUserId: 'a', moduleId: '', currentPhase: 0 };
-    const sign = (claims: object, aud?: string) => {
+    const sign = (claims: object, aud?: string, sub?: string) => {
       const j = new SignJWT({ ...base, ...claims }).setProtectedHeader({ alg: 'HS256' }).setIssuer('cap').setExpirationTime('1h');
       if (aud) j.setAudience(aud);
+      if (sub) j.setSubject(sub);
       return j.sign(secretKey(DEV_ADMIN));
     };
-    await expect(api.verifyAdminToken(await sign({ role: 'admin' }))).rejects.toThrow();              // no audience
-    await expect(api.verifyAdminToken(await sign({ role: 'admin' }, 'someone-else'))).rejects.toThrow(); // wrong audience
-    await expect(api.verifyAdminToken(await sign({}, 'cap-admin'))).rejects.toThrow();                 // no role
-    await expect(api.verifyAdminToken(await sign({ role: 'superuser' }, 'cap-admin'))).rejects.toThrow(); // unknown role
-    await expect(api.verifyAdminToken(await sign({ role: 'admin' }, 'cap-admin'))).resolves.toMatchObject({ role: 'admin' }); // control
+    const who = { email: 'admin@cap.local' };
+    await expect(api.verifyAdminToken(await sign(who, undefined, 'admin@cap.local'))).rejects.toThrow();            // no audience
+    await expect(api.verifyAdminToken(await sign(who, 'someone-else', 'admin@cap.local'))).rejects.toThrow();     // wrong audience
+    await expect(api.verifyAdminToken(await sign({}, 'cap-admin', 'admin@cap.local'))).rejects.toThrow();          // no email
+    await expect(api.verifyAdminToken(await sign(who, 'cap-admin', 'someone@cap.local'))).rejects.toThrow();      // subject differs
+    await expect(api.verifyAdminToken(await sign(who, 'cap-admin', 'admin@cap.local'))).resolves.toMatchObject(who); // control
   });
 });
 
@@ -204,19 +212,31 @@ describe('what each function answers', () => {
     expect((await get(adminBase, '/health')).status).toBe(200);
   });
 
-  it('the admin function signs in with the passkey and the token it issues is an admin token only', async () => {
-    const login = await fetch(adminBase + '/admin/auth/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passkey: 'cap-team-2026', name: 'tester' }) });
-    expect(login.status).toBe(200);
-    const { token, role } = await login.json() as any;
-    expect(role).toBe('admin');
-    await expect(api.verifyAdminToken(token)).resolves.toMatchObject({ role: 'admin' });
-    await expect(api.verifySessionToken(token)).rejects.toThrow();
+  it('the admin function signs a person in with an emailed code, and the token it issues is an admin token only', async () => {
+    const sent = new Map<string, string>();
+    mailer.setMailerForTests({ configured: () => true, send: async m => { sent.set(m.to, m.text); } });
+    try {
+      const post = (p: string, body: object) => fetch(adminBase + p, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      expect((await post('/admin/auth/request-code', { email: 'Author@Cap.local ' })).status).toBe(200);
+      const code = /is (\d{6})\./.exec(sent.get('author@cap.local') ?? '')?.[1];
+      expect(code).toBeTruthy();
+      const login = await post('/admin/auth/verify-code', { email: 'author@cap.local', code });
+      expect(login.status).toBe(200);
+      const { token, roles, email } = await login.json() as any;
+      expect(email).toBe('author@cap.local');
+      expect(roles).toEqual(['author']);
+      await expect(api.verifyAdminToken(token)).resolves.toMatchObject({ email: 'author@cap.local' });
+      await expect(api.verifySessionToken(token)).rejects.toThrow();
+      // The old shared-passkey route is gone.
+      expect((await post('/admin/auth/login', { passkey: 'cap-team-2026' })).status).toBe(401);
+    } finally { mailer.setMailerForTests(null); }
   });
 
   it('admin routes want an admin token: none, a student token and a student-secret forgery all get 401', async () => {
-    const forged = await api.issueSessionToken({ sessionId: 'admin_x', tempUserId: 'x', moduleId: '', currentPhase: 0, role: 'admin' });
+    const forged = await new SignJWT({ sessionId: 'admin_x', tempUserId: 'admin@cap.local', moduleId: '', currentPhase: 0, email: 'admin@cap.local' })
+      .setProtectedHeader({ alg: 'HS256' }).setIssuer('cap').setAudience('cap-admin').setSubject('admin@cap.local')
+      .setExpirationTime('1h').sign(secretKey('dev-secret-change-me'));
     for (const base of [adminBase, combinedBase]) {
       for (const p of ['/admin/recipe', '/admin/sessions', '/admin/grades/pending']) {
         expect((await get(base, p)).status, `${p} none`).toBe(401);
@@ -229,15 +249,16 @@ describe('what each function answers', () => {
   it('an admin token opens the admin routes its role allows, and no more', async () => {
     for (const base of [adminBase, combinedBase]) {
       expect((await get(base, '/admin/recipe', await adminToken('author'))).status).toBe(200);
-      expect((await get(base, '/admin/recipe', await adminToken('admin'))).status).toBe(200);
+      expect((await get(base, '/admin/recipe', await adminToken('admin'))).status).toBe(403);   // admin is platform-only
       expect((await get(base, '/admin/recipe', await adminToken('instructor'))).status).toBe(403);
       expect((await get(base, '/admin/grades/pending', await adminToken('author'))).status).toBe(403);
       expect((await get(base, '/admin/grades/pending', await adminToken('admin'))).status).toBe(200);
-      // Saving a recipe is for authors and admins only.
+      // Saving a recipe is for authors only.
       const post = async (role: 'author' | 'admin' | 'instructor' | 'researcher') => (await fetch(base + '/admin/recipe', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await adminToken(role)}` }, body: '{}' })).status;
       expect(await post('instructor')).toBe(403);
       expect(await post('researcher')).toBe(403);
+      expect(await post('admin')).toBe(403);
       expect(await post('author')).not.toBe(403);
       expect(await post('author')).not.toBe(401);
     }
@@ -323,7 +344,7 @@ describe('separate bundles', () => {
   it('the student bundle has no admin code', async () => {
     const files = await inputs('handler.ts');
     expect(files.some(f => f.endsWith('src/studentRoutes.ts'))).toBe(true);        // control: it does bundle itself
-    const admin = files.filter(f => /src\/(routes\/admin|adminRoutes|adminApp|services\/admin\/|middleware\/adminAuth|services\/identity\/adminToken)/.test(f));
+    const admin = files.filter(f => /src\/(routes\/admin|adminRoutes|adminApp|services\/admin\/|middleware\/adminAuth|services\/identity\/adminToken|db\/adminUserDb|services\/email\/)/.test(f) || f.includes('client-sesv2'));
     expect(admin).toEqual([]);
   }, 60_000);
 

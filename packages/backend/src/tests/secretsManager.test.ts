@@ -101,13 +101,13 @@ describe('loading a secret', () => {
   });
 
   it('copies the allowed names into the environment', async () => {
-    const client = clientReturning({ SESSION_JWT_SECRET: VALUE_A, ADMIN_PASSKEY: VALUE_B });
+    const client = clientReturning({ SESSION_JWT_SECRET: VALUE_A, SAP_CLIENT_SECRET: VALUE_B });
     const e = local();
     const { result } = await logged(() => loadSecretsIntoEnv({ env: e, client }));
     expect(e.SESSION_JWT_SECRET).toBe(VALUE_A);
-    expect(e.ADMIN_PASSKEY).toBe(VALUE_B);
+    expect(e.SAP_CLIENT_SECRET).toBe(VALUE_B);
     expect(result!.source).toBe('secrets-manager');
-    expect(result!.fromSecret.sort()).toEqual(['ADMIN_PASSKEY', 'SESSION_JWT_SECRET']);
+    expect(result!.fromSecret.sort()).toEqual(['SAP_CLIENT_SECRET', 'SESSION_JWT_SECRET']);
     expect(result!.problems).toEqual([]);
   });
 
@@ -119,7 +119,7 @@ describe('loading a secret', () => {
 
   it('only allows the sensitive names, and none of the switches', () => {
     expect([...SECRET_KEYS].sort()).toEqual([
-      'ADMIN_JWT_SECRET', 'ADMIN_PASSKEY', 'DATABASE_URL', 'LEARNER_KEY_SECRET', 'LTI_PRIVATE_KEY',
+      'ADMIN_JWT_SECRET', 'DATABASE_URL', 'LEARNER_KEY_SECRET', 'LTI_PRIVATE_KEY',
       'OPENAI_API_KEY', 'SAP_CLIENT_SECRET', 'SESSION_JWT_SECRET',
     ]);
     for (const dangerous of ['USE_LOCAL_DB', 'NODE_ENV', 'ENABLE_DEV_ROUTES', 'LLM_MODE', 'APP_SECRETS_ID', 'DYNAMODB_TABLE_SESSIONS']) {
@@ -144,19 +144,19 @@ describe('loading a secret', () => {
   });
 
   it('lets a variable already set on the function win, and says so by name', async () => {
-    const client = clientReturning({ SESSION_JWT_SECRET: VALUE_A, ADMIN_PASSKEY: VALUE_B });
+    const client = clientReturning({ SESSION_JWT_SECRET: VALUE_A, SAP_CLIENT_SECRET: VALUE_B });
     const e = local({ SESSION_JWT_SECRET: 'from-the-function-environment' });
     const { result, output } = await logged(() => loadSecretsIntoEnv({ env: e, client }));
     expect(e.SESSION_JWT_SECRET).toBe('from-the-function-environment');
-    expect(e.ADMIN_PASSKEY).toBe(VALUE_B);
+    expect(e.SAP_CLIENT_SECRET).toBe(VALUE_B);
     expect(result!.keptFromEnv).toEqual(['SESSION_JWT_SECRET']);
-    expect(result!.fromSecret).toEqual(['ADMIN_PASSKEY']);
+    expect(result!.fromSecret).toEqual(['SAP_CLIENT_SECRET']);
     expect(output).toContain('SESSION_JWT_SECRET');
     expect(output).not.toContain('from-the-function-environment');
   });
 
   it('logs names only, never a value', async () => {
-    const client = clientReturning({ SESSION_JWT_SECRET: VALUE_A, ADMIN_PASSKEY: VALUE_B, OTHER: VALUE_B });
+    const client = clientReturning({ SESSION_JWT_SECRET: VALUE_A, SAP_CLIENT_SECRET: VALUE_B, OTHER: VALUE_B });
     const { output } = await logged(() => loadSecretsIntoEnv({ env: local(), client }));
     expect(output).toContain('SESSION_JWT_SECRET');
     expect(output).not.toContain(VALUE_A);
@@ -218,10 +218,10 @@ describe('a broken secret does not stop the app', () => {
   it('skips only the one bad value and still applies the rest of that secret', async () => {
     for (const bad of ['', '   ', 123, null, { nested: VALUE_A }, [VALUE_A]]) {
       const e = deployed();
-      const client = clientReturning({ ADMIN_PASSKEY: VALUE_B, OPENAI_API_KEY: bad });
+      const client = clientReturning({ SAP_CLIENT_SECRET: VALUE_B, OPENAI_API_KEY: bad });
       const { result, error, output } = await logged(() => loadSecretsIntoEnv({ env: e, client }));
       expect(error, JSON.stringify(bad)).toBeUndefined();
-      expect(e.ADMIN_PASSKEY).toBe(VALUE_B);                    // the good one still applied
+      expect(e.SAP_CLIENT_SECRET).toBe(VALUE_B);                    // the good one still applied
       expect(e.OPENAI_API_KEY).toBeUndefined();                 // the bad one skipped
       expect(result!.problems.join(' ')).toContain('OPENAI_API_KEY in the secret "cap/prod/app"');
       expect(output).not.toContain(VALUE_A);
@@ -230,16 +230,16 @@ describe('a broken secret does not stop the app', () => {
 
   it('applies a name found in two secrets from neither, and names both', async () => {
     const client = clientByName({
-      'cap/prod/app': { ADMIN_PASSKEY: VALUE_B, OPENAI_API_KEY: 'only-in-the-first-secret-value' },
-      'cap/lti-dev':  { ADMIN_PASSKEY: 'a-second-value-that-must-not-leak', LTI_PRIVATE_KEY: PEM },
+      'cap/prod/app': { SAP_CLIENT_SECRET: VALUE_B, OPENAI_API_KEY: 'only-in-the-first-secret-value' },
+      'cap/lti-dev':  { SAP_CLIENT_SECRET: 'a-second-value-that-must-not-leak', LTI_PRIVATE_KEY: PEM },
     });
     const e = deployed(); e.APP_SECRETS_ID = 'cap/prod/app,cap/lti-dev';
     const { result, error, output } = await logged(() => loadSecretsIntoEnv({ env: e, client }));
     expect(error).toBeUndefined();
-    expect(e.ADMIN_PASSKEY).toBeUndefined();                    // ambiguous: applied from neither
+    expect(e.SAP_CLIENT_SECRET).toBeUndefined();                    // ambiguous: applied from neither
     expect(e.OPENAI_API_KEY).toBe('only-in-the-first-secret-value');   // the rest still applies
     expect(e.LTI_PRIVATE_KEY).toBe(PEM);
-    expect(result!.problems.join(' ')).toContain('ADMIN_PASSKEY is in both "cap/prod/app" and "cap/lti-dev"');
+    expect(result!.problems.join(' ')).toContain('SAP_CLIENT_SECRET is in both "cap/prod/app" and "cap/lti-dev"');
     expect(output).not.toContain(VALUE_B);
     expect(output).not.toContain('a-second-value-that-must-not-leak');
   });
@@ -276,14 +276,14 @@ describe('the required secrets on a deployed function', () => {
   });
 
   it('throws when the secret loads fine but does not hold them', async () => {
-    const { error } = await logged(() => loadSecretsIntoEnv({ env: deployedBare(), client: clientReturning({ ADMIN_PASSKEY: VALUE_A }) }));
+    const { error } = await logged(() => loadSecretsIntoEnv({ env: deployedBare(), client: clientReturning({ SAP_CLIENT_SECRET: VALUE_A }) }));
     expect(error?.message).toContain('SESSION_JWT_SECRET and LEARNER_KEY_SECRET are required');
     expect(error?.message).not.toContain('Problems:');
   });
 
   it('names only the one that is missing', async () => {
     const e = deployedBare({ SESSION_JWT_SECRET: REAL });
-    const { error } = await logged(() => loadSecretsIntoEnv({ env: e, client: clientReturning({ ADMIN_PASSKEY: VALUE_A }) }));
+    const { error } = await logged(() => loadSecretsIntoEnv({ env: e, client: clientReturning({ SAP_CLIENT_SECRET: VALUE_A }) }));
     expect(error?.message).toContain('LEARNER_KEY_SECRET is required');
     expect(error?.message).not.toContain('SESSION_JWT_SECRET');
   });
@@ -312,7 +312,7 @@ describe('the required secrets on a deployed function', () => {
   });
 
   it('is not enforced in local development, where the development defaults apply', async () => {
-    const { error } = await logged(() => loadSecretsIntoEnv({ env: local(), client: clientReturning({ ADMIN_PASSKEY: VALUE_A }) }));
+    const { error } = await logged(() => loadSecretsIntoEnv({ env: local(), client: clientReturning({ SAP_CLIENT_SECRET: VALUE_A }) }));
     expect(error).toBeUndefined();
   });
 });
@@ -327,17 +327,17 @@ describe('several secrets, split by who may read them', () => {
 
   it('loads both secrets, in order, and applies the values from each', async () => {
     const client = clientByName({
-      'cap/prod/app': { SESSION_JWT_SECRET: VALUE_A, ADMIN_PASSKEY: VALUE_B },
+      'cap/prod/app': { SESSION_JWT_SECRET: VALUE_A, SAP_CLIENT_SECRET: VALUE_B },
       'cap/lti-dev':  { LTI_PRIVATE_KEY: PEM },
     });
     const e = local({ APP_SECRETS_ID: 'cap/prod/app,cap/lti-dev' });
     const { result, output } = await logged(() => loadSecretsIntoEnv({ env: e, client }));
     expect(client.send.mock.calls.map(c => (c[0] as any).input.SecretId)).toEqual(['cap/prod/app', 'cap/lti-dev']);
     expect(e.SESSION_JWT_SECRET).toBe(VALUE_A);
-    expect(e.ADMIN_PASSKEY).toBe(VALUE_B);
+    expect(e.SAP_CLIENT_SECRET).toBe(VALUE_B);
     expect(e.LTI_PRIVATE_KEY).toBe(PEM);
     expect(result!.secretIds).toEqual(['cap/prod/app', 'cap/lti-dev']);
-    expect(result!.fromSecret.sort()).toEqual(['ADMIN_PASSKEY', 'LTI_PRIVATE_KEY', 'SESSION_JWT_SECRET']);
+    expect(result!.fromSecret.sort()).toEqual(['LTI_PRIVATE_KEY', 'SAP_CLIENT_SECRET', 'SESSION_JWT_SECRET']);
     expect(output).toContain('cap/lti-dev');          // each secret is named in the log...
     expect(output).not.toContain(VALUE_A);            // ...never a value
     expect(output).not.toContain('abc');
@@ -350,7 +350,7 @@ describe('several secrets, split by who may read them', () => {
     await logged(() => loadSecretsIntoEnv({ env: e, client }));
     expect(e.LTI_PRIVATE_KEY).toBe(PEM);
     expect(e.SESSION_JWT_SECRET).toBeUndefined();
-    expect(e.ADMIN_PASSKEY).toBeUndefined();
+    expect(e.SAP_CLIENT_SECRET).toBeUndefined();
     expect(client.send).toHaveBeenCalledTimes(1);     // the main secret is never even requested
   });
 

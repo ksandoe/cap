@@ -1,34 +1,37 @@
 /**
  * authStore.ts — Admin App authentication state (Zustand, in-memory).
  *
- * Holds the admin user's JWT and decoded role after login.
- * Not persisted to localStorage — user re-authenticates on refresh,
- * or in production a secure httpOnly cookie holds the token and
- * this store holds only the decoded payload for UI use.
+ * Holds the signed-in person's token, email and roles. Not persisted: the person signs in again
+ * after a refresh (an emailed code, see LoginPage). The roles shown here only decide what the
+ * navigation offers; the server reads the person's account on every request and is the only
+ * thing that actually enforces them.
  *
- * v3 interim: one shared team passkey → role 'admin' → all sections.
- * `displayName` is the optional name the person typed at login, used
- * for attribution on drafts and validation notes. Long-term: OTP
- * sign-on restores per-user accounts with real roles.
+ * A person holds one or more of: 'admin' | 'instructor' | 'researcher' | 'author'. No role implies
+ * another; 'admin' runs the platform.
  *
- * Roles: 'author' | 'instructor' | 'researcher' | 'admin'
+ * `displayName` is the email, used for attribution on drafts and validation notes.
  */
 import { create } from 'zustand';
 
-export type AdminRole = 'author' | 'instructor' | 'researcher' | 'admin';
+export type AdminRole = 'admin' | 'instructor' | 'researcher' | 'author';
 
 interface AuthState {
   token:       string | null;
-  role:        AdminRole | null;
+  email:       string | null;
+  roles:       AdminRole[];
   displayName: string | null;
-  setAuth:   (token: string, role: AdminRole, displayName: string) => void;
+  setAuth:   (token: string, email: string, roles: AdminRole[]) => void;
   clearAuth: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
   token:       null,
-  role:        null,
+  email:       null,
+  roles:       [],
   displayName: null,
-  setAuth:   (token, role, displayName) => set({ token, role, displayName }),
-  clearAuth: () => set({ token: null, role: null, displayName: null }),
+  setAuth:   (token, email, roles) => set({ token, email, roles, displayName: email }),
+  clearAuth: () => set({ token: null, email: null, roles: [], displayName: null }),
 }));
+
+/** True when the signed-in person holds at least one of the given roles. */
+export const holdsAny = (roles: AdminRole[], wanted: AdminRole[]) => wanted.some(r => roles.includes(r));

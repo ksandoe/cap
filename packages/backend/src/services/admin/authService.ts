@@ -1,53 +1,41 @@
 /**
- * authService.ts — Admin App authentication.
+ * authService.ts — the admin app's sign-in routes (public within /admin) and "who am I".
  *
- * v3 interim: a single shared team passkey (ADMIN_PASSKEY env var) grants
- * full admin access. Colleagues type the passkey plus an optional name for
- * audit attribution; the issued JWT carries role 'admin', which satisfies
- * every existing requireRole gate.
+ *   POST /admin/auth/request-code  { email }        → always 200 "if that address has an account,
+ *                                                     a code was sent" (503 only if sign-in
+ *                                                     email is not set up on this function)
+ *   POST /admin/auth/verify-code   { email, code }  → { token, email, roles } or 401
+ *   GET  /admin/me                                  → { email, roles } for the signed-in person
  *
- * Long-term design (deferred): OTP sign-on — email → one-time code → JWT —
- * with per-user accounts in the Aurora admin_users table and role-based
- * auth (author | instructor | researcher | admin) managed by a superadmin.
- * The role claim, requireRole middleware, and admin_users schema already
- * support that model; this handler is the only piece that changes.
+ * Sign-in logic and its rules are in accountService.ts. There is no shared passkey any more.
  */
-import { Request, Response } from 'express';
-import { issueAdminToken }     from '../identity/adminToken';
-import { platformConfigDb }    from '../../db/platformConfigDb';
-import { logger }              from '../eventLogger';
-import { EVENTS }              from '@cap/shared';
+import type { Request, Response } from 'express';
+import { getMailer } from '../email/mailer';
+import { requestSignInCode, verifySignInCode } from './accountService';
+import { logger } from '../eventLogger';
+import { EVENTS } from '@cap/shared';
 
-export async function handleAdminLogin(req: Request, res: Response): Promise<void> {
-  const { passkey, name } = req.body ?? {};
-  if (!passkey || typeof passkey !== 'string') {
-    res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'passkey required.' } });
-    return;
-  }
-
-  // Stored override (set via Admin → Platform settings) wins over the env
-  // var; the env var is the bootstrap/default.
-  const expected = await platformConfigDb.passkey();
-  if (expected === null) {
-    // A deployed function with no passkey of its own (or only the public development
-    // default): refuse everyone rather than accept a passkey that is written in the source.
-    logger.error(EVENTS.ADMIN_SIGNIN_NOT_CONFIGURED, { hint: 'set ADMIN_PASSKEY on the function' });
+export async function handleRequestCode(req: Request, res: Response): Promise<void> {
+  if (!getMailer().configured()) {
+    // Independent of the address, so it says nothing about who has an account.
+    logger.error(EVENTS.ADMIN_SIGNIN_NOT_CONFIGURED, { hint: 'set EMAIL_FROM (and a verified SES identity) on the admin function' });
     res.status(503).json({ error: { code: 'ADMIN_NOT_CONFIGURED', message: 'Admin sign-in is not set up on this server.' } });
     return;
   }
-  if (passkey !== expected) {
-    res.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Incorrect passkey.' } });
+  await requestSignInCode(req.body?.email);
+  res.json({ ok: true, message: 'If that address has an account, a sign-in code is on its way. It expires in 10 minutes.' });
+}
+
+export async function handleVerifyCode(req: Request, res: Response): Promise<void> {
+  const result = await verifySignInCode(req.body?.email, req.body?.code);
+  if (!result) {
+    res.status(401).json({ error: { code: 'INVALID_CODE', message: 'That code is not valid or has expired. Ask for a new one.' } });
     return;
   }
+  res.json({ token: result.token, email: result.user.email, roles: result.user.roles });
+}
 
-  const who = typeof name === 'string' && name.trim() ? name.trim() : 'team';
-  const token = await issueAdminToken({
-    sessionId:    `admin_${who}`,
-    tempUserId:   who,
-    moduleId:     '',
-    currentPhase: 0,
-    role:         'admin',
-  });
-
-  res.json({ token, role: 'admin', name: who });
+export function handleMe(req: Request, res: Response): void {
+  const s = req.session as any;
+  res.json({ email: s.email, roles: s.roles });
 }
