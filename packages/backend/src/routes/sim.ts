@@ -223,7 +223,7 @@ interface SimLocals { scope: SimScope; definition: SimActivityDefinition }
 /** Derive the scope from the token and resolve the module's sim activity. */
 async function simContext(req: Request, res: Response, next: NextFunction): Promise<void> {
   const claims = req.session;
-  if (!claims || claims.role || !claims.canvasUuid || !claims.moduleId) {
+  if (!claims || !claims.canvasUuid || !claims.moduleId) {
     res.status(403).json({ error: 'SIM_SCOPE_REQUIRED' });
     return;
   }

@@ -7,19 +7,11 @@
  */
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuthStore, AdminRole } from '../../store/authStore';
+import { useAuthStore, holdsAny } from '../../store/authStore';
 import { SECTIONS, Section } from '../../config/sections';
 import { SoonTag } from '../PlannedPage';
+import { signOutEverywhere } from '../../services/cognito';
 import { APP_VERSION } from '@cap/shared';
-
-// Which sections each role sees in the nav. The shared 'admin' passkey
-// role sees everything; legacy single-role accounts keep their own section.
-const NAV_SECTIONS: Record<AdminRole, string[]> = {
-  author:     ['Authoring'],
-  instructor: ['Instructor'],
-  researcher: ['Researcher'],
-  admin:      ['Authoring', 'Instructor', 'Researcher', 'Administration'],
-};
 
 function NavMenu({ section }: { section: Section }) {
   const [open, setOpen] = useState(false);
@@ -55,17 +47,19 @@ function NavMenu({ section }: { section: Section }) {
 interface Props { children: React.ReactNode; }
 
 export function AppShell({ children }: Props) {
-  const { role, displayName, clearAuth } = useAuthStore();
+  const { roles, displayName, clearAuth } = useAuthStore();
   const navigate = useNavigate();
 
-  function handleLogout() {
+  async function handleLogout() {
     clearAuth();
-    navigate('/login');
+    // Cognito keeps its own sign-in; end it too, so the next person on this computer is asked.
+    const next = await signOutEverywhere();
+    if (next.startsWith(window.location.origin + import.meta.env.BASE_URL)) navigate('/login');
+    else window.location.assign(next);
   }
 
-  const sections = role
-    ? SECTIONS.filter(s => NAV_SECTIONS[role].includes(s.title))
-    : [];
+  // A person sees the sections of the roles they hold, and no others.
+  const sections = SECTIONS.filter(s => holdsAny(roles, [s.role]));
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>

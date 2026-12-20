@@ -21,12 +21,13 @@ npm run dev               # starts all three on their respective ports
 
 Then open http://localhost:3000 and click **Launch demo** — the dev landing
 page simulates the Canvas LTI launch. The Admin App runs at
-http://localhost:3002 and signs in with a shared team passkey
-(`ADMIN_PASSKEY` in `.env`, local-development default `cap-team-2026` which a
-deployed function never accepts, plus an optional display name used for draft
-attribution). This is an interim measure — the planned
-model is OTP sign-on against institutional emails with per-user roles
-managed by a superadmin; the role-gate plumbing already supports it.
+http://localhost:3002/admin-app/ and signs in by choosing a seeded
+person (`cap@cap.local` holds all four roles; `admin@`, `instructor@`,
+`researcher@` and `author@cap.local` hold one each). Deployed, the admin app signs
+in with Amazon Cognito instead; local development needs no Cognito. Each person
+has their own account with one or more roles; an admin manages them under
+Administration → Accounts & roles. Admin is platform-only and does not include
+the other three roles (`docs/decisions/2026-12-admin-roles.md`).
 
 The authoring wizard separates two jobs: **Student activity** (steps +
 parameters — the instructions students follow, always author-built) and
@@ -34,9 +35,8 @@ parameters — the instructions students follow, always author-built) and
 principles the reflective agent works from; the AI generation dialog
 drafts these fields from uploaded source materials).
 
-Under **Admin → Platform settings** the team can rotate the shared
-passkey (a stored override that takes precedence over `ADMIN_PASSKEY`)
-and edit the platform-wide master rubric that all evaluations run
+Under **Admin → Platform settings** the team can
+edit the platform-wide master rubric that all evaluations run
 against (the `MASTER_RUBRIC` code constant remains the fallback; rubric
 edits apply to new conversations/evaluations).
 

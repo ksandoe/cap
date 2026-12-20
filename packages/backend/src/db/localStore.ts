@@ -319,16 +319,21 @@ function seedRecipe(): void {
   } as Recipe);
 }
 
+// Local development accounts (synthetic addresses). Sign in with the local-development sign-in
+// (POST /admin/auth/dev, which exists only when USE_LOCAL_DB=true). A deployed table is never seeded: Devin adds the first admin
+// directly (infra/aws-setup.md), so no real address is ever written in this repository.
 function seedAdminUsers(): void {
-  const users = table('admin_users');
+  const users = table('cap-admin-users');
   if (users.length) return;
-  // Dev-only admin login — production uses Aurora admin_users + institutional SSO
+  const at = new Date().toISOString();
+  const mk = (email: string, roles: string[]) =>
+    ({ email, roles, active: true, createdAt: at, createdBy: 'seed' });
   users.push(
-    { email: 'cap@cap.local',        password: 'dev-cap-password',        role: 'admin' },
-    { email: 'admin@cap.local',      password: 'dev-admin-password',      role: 'admin' },
-    { email: 'author@cap.local',     password: 'dev-author-password',     role: 'author' },
-    { email: 'instructor@cap.local', password: 'dev-instructor-password', role: 'instructor' },
-    { email: 'researcher@cap.local', password: 'dev-researcher-password', role: 'researcher' },
+    mk('cap@cap.local',        ['admin', 'instructor', 'researcher', 'author']),
+    mk('admin@cap.local',      ['admin']),
+    mk('author@cap.local',     ['author']),
+    mk('instructor@cap.local', ['instructor']),
+    mk('researcher@cap.local', ['researcher']),
   );
 }
 
@@ -640,11 +645,31 @@ export function seedLocalStore(): void {
   save();
 }
 
-// ── adminUsers (dev auth for the Admin App) ───────────────────────────────────
+// ── adminUsers (accounts for the Admin App) ───────────────────────────────────
+// Same contract as db/adminUserDb.ts (create is conditional; update needs the account to exist).
 
-export function findAdminUser(email: string) {
-  return table('admin_users').find(u => u.email === email) ?? null;
-}
+export const localAdminUserDb = {
+  async get(email: string) {
+    const u = table('cap-admin-users').find(r => r.email === email);
+    return u ? { ...u } as any : null;
+  },
+  async create(user: Item) {
+    const t = table('cap-admin-users');
+    if (t.some(r => r.email === user.email)) return false;
+    t.push({ ...user });
+    save();
+    return true;
+  },
+  async update(email: string, patch: { set: Item }) {
+    const t = table('cap-admin-users');
+    const i = t.findIndex(r => r.email === email);
+    if (i < 0) return null;
+    t[i] = { ...t[i], ...patch.set };
+    save();
+    return { ...t[i] } as any;
+  },
+  async list() { return table('cap-admin-users').map(r => ({ ...r })) as any[]; },
+};
 
 /** Modules visible to the dev launchpad (distinct active recipes). */
 export function listModules(): { moduleId: string; moduleTitle: string }[] {
@@ -798,8 +823,8 @@ export const localEvalDb = {
 };
 
 // ── draftDb ──────────────────────────────────────────────────────────────────
-// In-progress recipe drafts (v3 guided authoring). Team-visible under the
-// shared passkey; persists until published or discarded.
+// In-progress recipe drafts (v3 guided authoring). Visible to everyone holding the
+// author role; persists until published or discarded.
 
 export const localDraftDb = {
   async list(): Promise<RecipeDraft[]> {

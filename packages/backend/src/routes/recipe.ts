@@ -23,8 +23,8 @@ recipeRouter.get('/:moduleId', getRecipe);
 
 /** Admin function: the authoring surface, author/admin roles. */
 export const recipeAuthoringRouter = asyncRouter();
-recipeAuthoringRouter.get( '/',                           requireRole(['author','admin']), listAllRecipes);
-recipeAuthoringRouter.post('/',                           requireRole(['author','admin']), upsertRecipe);
-recipeAuthoringRouter.post('/:moduleId/preview-checkin',  requireRole(['author','admin']), previewCheckin);
-recipeAuthoringRouter.get( '/:moduleId',                  requireRole(['author','instructor','researcher','admin']), getRecipe);
-recipeAuthoringRouter.get( '/:moduleId/list',             requireRole(['author','admin']), listVersions);
+recipeAuthoringRouter.get( '/',                           requireRole(['author']), listAllRecipes);
+recipeAuthoringRouter.post('/',                           requireRole(['author']), upsertRecipe);
+recipeAuthoringRouter.post('/:moduleId/preview-checkin',  requireRole(['author']), previewCheckin);
+recipeAuthoringRouter.get( '/:moduleId',                  requireRole(['author','instructor','researcher']), getRecipe);
+recipeAuthoringRouter.get( '/:moduleId/list',             requireRole(['author']), listVersions);
