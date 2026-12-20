@@ -31,7 +31,8 @@
 import { Router } from 'express';
 import { asyncRouter } from '../middleware/asyncRouter';
 import { requireRole }    from '../middleware/requireRole';
-import { authMiddleware } from '../middleware/auth';
+import { adminAuthMiddleware } from '../middleware/adminAuth';
+import { recipeAuthoringRouter } from './recipe';
 import * as instructor from '../services/admin/instructorService';
 import * as researcher  from '../services/admin/researcherService';
 import * as adminSvc    from '../services/admin/adminService';
@@ -45,7 +46,10 @@ export const adminRouter = asyncRouter();
 adminRouter.post('/auth/login', handleAdminLogin);
 
 // Everything below requires a valid admin JWT
-adminRouter.use(authMiddleware);
+adminRouter.use(adminAuthMiddleware);
+
+// Recipe authoring (it used to be /recipe, shared with the student wizard's read of a recipe)
+adminRouter.use('/recipe', recipeAuthoringRouter);
 
 // ── Instructor routes ─────────────────────────────────────────────────────────
 adminRouter.get( '/sessions',                    requireRole(['instructor','admin']), instructor.listSessions);

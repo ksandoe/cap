@@ -13,7 +13,7 @@
  * support that model; this handler is the only piece that changes.
  */
 import { Request, Response } from 'express';
-import { issueSessionToken }   from '../identity/sessionToken';
+import { issueAdminToken }     from '../identity/adminToken';
 import { platformConfigDb }    from '../../db/platformConfigDb';
 import { logger }              from '../eventLogger';
 import { EVENTS }              from '@cap/shared';
@@ -41,7 +41,7 @@ export async function handleAdminLogin(req: Request, res: Response): Promise<voi
   }
 
   const who = typeof name === 'string' && name.trim() ? name.trim() : 'team';
-  const token = await issueSessionToken({
+  const token = await issueAdminToken({
     sessionId:    `admin_${who}`,
     tempUserId:   who,
     moduleId:     '',

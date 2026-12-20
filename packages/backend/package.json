@@ -4,7 +4,10 @@
   "scripts": {
     "dev": "tsx watch src/app.ts",
     "build": "tsc && npm run bundle",
-    "bundle": "esbuild dist/lambda/handler.js --bundle --platform=node --target=node24 --outfile=dist/bundle.js",
+    "bundle": "npm run bundle:student && npm run bundle:admin",
+    "bundle:student": "esbuild dist/lambda/handler.js --bundle --platform=node --target=node24 --outfile=dist/pkg-student/bundle.js",
+    "bundle:admin": "esbuild dist/lambda/adminHandler.js --bundle --platform=node --target=node24 --outfile=dist/pkg-admin/bundle.js",
+    "stage": "node scripts/stage-lambda.cjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

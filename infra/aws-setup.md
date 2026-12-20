@@ -107,19 +107,25 @@ aws lambda update-function-configuration --function-name cap-demo-api \
 
 ## 3b. Deploy a new code bundle
 
-The Lambda serves both apps from one zip — `dist/bundle.js` (handler
-`dist/bundle.handler`) plus the built SPAs under `dist/public/`:
+There are two functions, each with its own zip (`docs/decisions/2026-12-admin-split.md`). Both use the handler `bundle.handler`.
 
 ```bash
-npm run build                    # builds shared+backend+student+admin dists
-cd packages/backend
-mkdir -p dist/public/student dist/public/admin
-cp -r ../frontend-student/dist/* dist/public/student/
-cp -r ../frontend-admin/dist/*   dist/public/admin/
-cd dist && zip -r ../../cap-deploy.zip . && cd ..
+npm run package:lambda           # builds everything and stages the two folders below
+cd packages/backend/dist/pkg-student && zip -r ../../student.zip . && cd -
+cd packages/backend/dist/pkg-admin   && zip -r ../../admin.zip   . && cd -
+
+# the student function (today's cap-demo-api)
 aws lambda update-function-code --function-name cap-demo-api \
-  --zip-file fileb://cap-deploy.zip --publish
+  --zip-file fileb://packages/backend/student.zip --publish --output none
+
+# the admin function (once it exists)
+aws lambda update-function-code --function-name <the admin function's name> \
+  --zip-file fileb://packages/backend/admin.zip --publish --output none
 ```
+
+`pkg-student` holds `bundle.js` and `public/student` only. `pkg-admin` holds `bundle.js` and `public/admin` only. Use `--output none`: the deploy output includes the function's environment variables.
+
+**One-time: creating the admin function** (Kent or Devin; details in `infra/lambda.md` "The admin function" and `infra/secrets.md`): create the secret `cap/prod/admin`; create a role that may read only that secret and use the tables; create the function from `admin.zip` (handler `bundle.handler`, same runtime, memory and timeout); set `APP_SECRETS_ID=cap/prod/admin`, the table names and mode switches; add an API Gateway and a custom domain for it; check sign-in. Only then deploy the new student zip and remove `ADMIN_PASSKEY` from `cap/prod/app`.
 
 Note: PDF source-material extraction uses `unpdf` precisely because it
 bundles with no external worker file — do not swap back to `pdf-parse`

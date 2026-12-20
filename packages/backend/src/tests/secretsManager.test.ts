@@ -119,7 +119,7 @@ describe('loading a secret', () => {
 
   it('only allows the sensitive names, and none of the switches', () => {
     expect([...SECRET_KEYS].sort()).toEqual([
-      'ADMIN_PASSKEY', 'DATABASE_URL', 'LEARNER_KEY_SECRET', 'LTI_PRIVATE_KEY',
+      'ADMIN_JWT_SECRET', 'ADMIN_PASSKEY', 'DATABASE_URL', 'LEARNER_KEY_SECRET', 'LTI_PRIVATE_KEY',
       'OPENAI_API_KEY', 'SAP_CLIENT_SECRET', 'SESSION_JWT_SECRET',
     ]);
     for (const dangerous of ['USE_LOCAL_DB', 'NODE_ENV', 'ENABLE_DEV_ROUTES', 'LLM_MODE', 'APP_SECRETS_ID', 'DYNAMODB_TABLE_SESSIONS']) {
@@ -378,7 +378,7 @@ describe('together with the start-up check', () => {
     const e = deployedBare();
     expect(() => assertProductionSecrets(e)).toThrowError(/Refusing to start/);     // before the load
     await logged(() => loadSecretsIntoEnv({ env: e, client }));
-    expect(() => assertProductionSecrets(e)).not.toThrow();                          // after the load
+    expect(() => assertProductionSecrets(e, 'student')).not.toThrow();               // after the load
   });
 
   it('still refuses a secret that holds the public default', async () => {

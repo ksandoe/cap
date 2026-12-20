@@ -1,21 +1,43 @@
 # AWS Lambda — Backend deployment
 
-Single Lambda function serves both Student App and Admin App.
+**Two Lambda functions from one codebase** (decided 2026-12-20, `docs/decisions/2026-12-admin-split.md`): the **student function** serves the Canvas launch, the student API and the student app; the **admin function** serves `/admin/*` and the admin app, with its own role, secrets and address. Before the split one function served everything; that function (`cap-demo-api`) becomes the student function. Until the admin function is deployed, nothing here has changed in production.
 
 - **Runtime**: Node.js 24.x (`nodejs24.x`, confirmed 2026-12). The bundle target in `packages/backend/package.json` and the Node version in `.github/workflows/ci.yml` match it; change all three together.
-- **Handler**: `dist/bundle.js` → `handler`
+- **Handler**: `bundle.handler` for both functions (each zip holds its own `bundle.js` at the root, see `aws-setup.md` §3b)
 - **Memory**: 512 MB
 - **Timeout**: 30 s (Anthropic API calls need headroom)
 - **Environment variables**: plain Lambda environment variables, set on the function itself (Configuration → Environment variables). The code reads them from `process.env`; nothing is loaded from Secrets Manager yet. See "Environment variables" below.
 
 ## Route groups
+**Student function** (`lambda/handler.ts`):
+
 | Group      | Auth             | Consumer       |
 |------------|------------------|----------------|
 | /lti/*     | Canvas JWT       | Student App    |
+| /.well-known/jwks.json | none (public key) | Canvas |
 | /session/* | Student JWT      | Student App    |
 | /assessment/* | Student JWT   | Student App    |
-| /recipe/*  | Student or Admin JWT | Both apps  |
-| /admin/*   | Admin JWT + role | Admin App      |
+| /recipe/:moduleId | Student JWT | Student App  |
+| /sim/*, /test-activity/* | Student JWT | Student App |
+| /img/:id, /health | none (public) | Both apps |
+
+**Admin function** (`lambda/adminHandler.ts`):
+
+| Group      | Auth             | Consumer       |
+|------------|------------------|----------------|
+| /admin/auth/login | passkey    | Admin App      |
+| /admin/* (including /admin/recipe/*) | Admin JWT + role | Admin App |
+| /img/:id, /health | none (public) | Admin App |
+
+The admin token is signed with `ADMIN_JWT_SECRET`, carries the audience `cap-admin` and a role. A student token never passes on the admin function, and an admin token never passes on the student function. Recipe authoring was `/recipe`; it is now `/admin/recipe`.
+
+## The admin function
+- **Own secret**, `cap/prod/admin`: `ADMIN_JWT_SECRET`, `ADMIN_PASSKEY`, `OPENAI_API_KEY` (recipe authoring calls the model). Set `APP_SECRETS_ID=cap/prod/admin` on it. It does **not** need `SESSION_JWT_SECRET` or `LEARNER_KEY_SECRET`; if it holds them the start-up log says so.
+- **Refuses to start** without its own `ADMIN_JWT_SECRET`, or with one equal to `SESSION_JWT_SECRET`.
+- **Manual grade retry.** `POST /admin/grades/retry-pending` signs with the Canvas key. By default the admin function does **not** hold `LTI_PRIVATE_KEY`: the pending list works, the retry answers "not configured", and owed grades are still retried when the student relaunches. Give it the key (and the grade host allowlist) only if staff need the button; see the decision note §3.
+- **Handler, runtime, memory and timeout** as above. Own role: Secrets Manager read of `cap/prod/admin` only, plus the DynamoDB tables it uses (all of the tables today: narrowing is a later step).
+- **Address:** its own custom domain, such as `admin.coach.opennote.org`. It is not part of the Canvas or UCC registrations. The admin app's own address `/` redirects to `/admin-app/`.
+- Environment: the same table names and mode switches as the student function, minus the Canvas launch settings (`LTI_*`, `FRONTEND_URL`).
 
 ## The tool's public key address (for Canvas)
 `GET /.well-known/jwks.json` serves CAP's **public** key, derived from `LTI_PRIVATE_KEY`, with the `kid` from `LTI_KEY_ID` (or the key's thumbprint if unset; `none` publishes no kid). Canvas can use it as a developer key's **Public JWK URL**, so it fetches our key from here instead of holding a pasted copy; rotating the key then needs no re-registration. The address is the API address plus that path, so it changes when the API moves to a custom domain, and the developer key must then be updated.
@@ -43,7 +65,7 @@ Single Lambda function serves both Student App and Admin App.
 | AI model | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_AUTH_STYLE`, `OPENAI_API_VERSION` |
 | Aurora (only if used) | `AURORA_RESOURCE_ARN`, `AURORA_SECRET_ARN`, `AURORA_DATABASE`, `DATABASE_URL`. `AURORA_SECRET_ARN` points at a Secrets Manager secret, the one place Secrets Manager is used |
 
-**The sensitive ones**: `OPENAI_API_KEY`, `LEARNER_KEY_SECRET`, `SESSION_JWT_SECRET`, `ADMIN_PASSKEY`, `SAP_CLIENT_SECRET` (and `DATABASE_URL` if it holds a password).
+**The sensitive ones**: `OPENAI_API_KEY`, `LEARNER_KEY_SECRET`, `SESSION_JWT_SECRET`, `ADMIN_JWT_SECRET` (admin function only), `ADMIN_PASSKEY` (admin function only), `SAP_CLIENT_SECRET` (and `DATABASE_URL` if it holds a password).
 - `LEARNER_KEY_SECRET` derives each student's permanent ID. **Never change it once real students have launched**, or every student gets a new ID and loses their work.
 - **Three of them have a public development default in the source** (and the passkey's is also in the README), used **only when running locally** (`USE_LOCAL_DB=true`). On a deployed function (`USE_LOCAL_DB` anything else) the code refuses a missing value or a value equal to the public default (`config/secrets.ts`, tested in `secrets.test.ts`):
   - `SESSION_JWT_SECRET` and `LEARNER_KEY_SECRET`: the function **refuses to start**, with an error in CloudWatch that names the variable (never a value). Before this check, a missing `SESSION_JWT_SECRET` meant every session token, admin ones included, was signed with a secret anyone could read.
@@ -55,7 +77,7 @@ Single Lambda function serves both Student App and Admin App.
 The code can load the sensitive values from Secrets Manager at start-up (`config/secretsManager.ts`, `lambda/bootstrap.ts`). They are split into **two secrets by who may read them**: `cap/prod/app` (the runtime secrets) and `cap/lti-dev` (only the dev Canvas private key). **It does nothing until the function has the variable `APP_SECRETS_ID`** (the secrets' names, comma-separated, which are not themselves secret). Until then the sensitive values are plain environment variables, as the table above says.
 
 Setup, the permission the function's role needs, how to move the values one at a time, and how to roll back are in `infra/secrets.md`. Rules in short:
-- Only these names can come from a secret: `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `ADMIN_PASSKEY`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL`, `LTI_PRIVATE_KEY`. Anything else in one is ignored, so a secret can never switch on `USE_LOCAL_DB` or repoint a table.
+- Only these names can come from a secret: `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `ADMIN_JWT_SECRET`, `ADMIN_PASSKEY`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL`, `LTI_PRIVATE_KEY`. Anything else in one is ignored, so a secret can never switch on `USE_LOCAL_DB` or repoint a table.
 - A name may be in only one secret; the same name in two is applied from neither and logged.
 - A variable already set on the function wins over a secret. Move values one at a time, then delete the variable.
 - A secret that cannot be read or is malformed is skipped and logged as `[secrets] ERROR`; the site keeps running. The exception is `SESSION_JWT_SECRET` and `LEARNER_KEY_SECRET`: if either is still missing after loading, requests fail (and retry) until it is fixed, because those have public defaults in the source and must never be missing.

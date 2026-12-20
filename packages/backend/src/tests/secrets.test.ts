@@ -119,7 +119,7 @@ describe('the startup check', () => {
   it('passes on a deployed function with both secrets set', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      expect(() => assertProductionSecrets(deployed({ SESSION_JWT_SECRET: REAL, LEARNER_KEY_SECRET: REAL }))).not.toThrow();
+      expect(() => assertProductionSecrets(deployed({ SESSION_JWT_SECRET: REAL, LEARNER_KEY_SECRET: REAL }), 'student')).not.toThrow();
       expect(warn).not.toHaveBeenCalled();
     } finally { warn.mockRestore(); }
   });
@@ -142,7 +142,7 @@ describe('the startup check', () => {
   it('warns about a short secret by name but still starts', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      expect(() => assertProductionSecrets(deployed({ SESSION_JWT_SECRET: 'short', LEARNER_KEY_SECRET: REAL }))).not.toThrow();
+      expect(() => assertProductionSecrets(deployed({ SESSION_JWT_SECRET: 'short', LEARNER_KEY_SECRET: REAL }), 'student')).not.toThrow();
       expect(JSON.stringify(warn.mock.calls)).toContain('SESSION_JWT_SECRET');
       expect(JSON.stringify(warn.mock.calls)).not.toContain('short"');   // never the value itself
     } finally { warn.mockRestore(); }

@@ -7,7 +7,7 @@ Monorepo for the Conversational Assessment Platform.
 | Package               | Description                                              | Port |
 |-----------------------|----------------------------------------------------------|------|
 | `packages/shared`     | TypeScript types and constants shared across packages    | —    |
-| `packages/backend`    | Express.js API on AWS Lambda. Serves both apps.          | 3001 |
+| `packages/backend`    | Express.js API. Deployed as two Lambda functions (student, admin); locally one process serves both. | 3001 |
 | `packages/frontend-student` | Student App — LTI-launched wizard (learning + reflecting) | 3000 |
 | `packages/frontend-admin`   | Admin App — authoring, instructor, researcher, admin tools | 3002 |
 

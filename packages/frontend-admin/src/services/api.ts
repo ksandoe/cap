@@ -53,11 +53,11 @@ export const adminApi = {
     generate:    (body: any)        => request<{ generated: any; draft?: any }>('POST', '/admin/authoring/generate', body),
   },
   recipe: {
-    list:          ()                 => request<{ recipes: any[] }>('GET', '/recipe'),
-    get:           (moduleId: string) => request<any>('GET',  `/recipe/${moduleId}`),
-    listVersions:  (moduleId: string) => request<any>('GET',  `/recipe/${moduleId}/list`),
-    save:          (recipe: any)      => request<any>('POST', '/recipe', recipe),
-    previewCheckin:(moduleId: string, recipe?: any) => request<{ questions: any[] }>('POST', `/recipe/${moduleId}/preview-checkin`, recipe ? { recipe } : {}),
+    list:          ()                 => request<{ recipes: any[] }>('GET', '/admin/recipe'),
+    get:           (moduleId: string) => request<any>('GET',  `/admin/recipe/${moduleId}`),
+    listVersions:  (moduleId: string) => request<any>('GET',  `/admin/recipe/${moduleId}/list`),
+    save:          (recipe: any)      => request<any>('POST', '/admin/recipe', recipe),
+    previewCheckin:(moduleId: string, recipe?: any) => request<{ questions: any[] }>('POST', `/admin/recipe/${moduleId}/preview-checkin`, recipe ? { recipe } : {}),
   },
   sessions: {
     list:        (moduleId: string)   => request<any>('GET',  `/admin/sessions?moduleId=${moduleId}`),
