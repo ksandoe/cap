@@ -17,7 +17,7 @@ One Lambda (`cap-demo-api`) served the API, the student app and the admin app fr
 2. **A separate admin token.** Admin tokens are signed with `ADMIN_JWT_SECRET`, carry the audience `cap-admin`, and must carry a role. The student function cannot verify or issue them. The admin function cannot verify student tokens.
 3. **Distinct secrets are enforced.** A deployed function refuses to start if `ADMIN_JWT_SECRET` is missing, is the public default, or equals `SESSION_JWT_SECRET`.
 4. **Authoring moves under `/admin/recipe`.** It was `/recipe`, shared with the student wizard's read of a recipe. The student function now has only `GET /recipe/:moduleId`. The admin app's calls change to `/admin/recipe/...`.
-5. **Its own address** for the admin function, such as `admin.coach.opennote.org`. Not part of the student cutover: Canvas and UCC never see it.
+5. **Its own address** for the admin function: `admin.opennote.org` (Kent, 2026-12-20; the student app is `coach.opennote.org`). Not part of the student cutover: Canvas and UCC never see it.
 6. **The combined app remains for local development and tests only.** It refuses to start inside a Lambda.
 
 ## 3. What each function holds
