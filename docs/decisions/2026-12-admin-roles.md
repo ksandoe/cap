@@ -59,8 +59,8 @@ Pinned by `packages/backend/src/tests/adminRoles.test.ts`, which also fails if a
 1. Merge pull request 105 (the split), then this one.
 2. Create the DynamoDB table `cap-admin-users` (partition key `email`, string; on demand) and verify the sender in SES (a domain on `opennote.org` needs three DKIM records at Namecheap; Kent adds them).
 3. Create the admin secret `cap/prod/admin` (`ADMIN_JWT_SECRET`, `OPENAI_API_KEY`) and the role (secrets, the table, `ses:SendEmail` on the sender identity, the existing tables).
-4. Create the admin function's address `admin.opennote.org` (certificate, API Gateway custom domain, two CNAME records at Namecheap; `infra/lambda.md`).
-5. Create the admin function with `APP_SECRETS_ID`, `DYNAMODB_TABLE_ADMIN_USERS`, `EMAIL_FROM` and the grade client settings.
+4. Create the admin function with `APP_SECRETS_ID`, `DYNAMODB_TABLE_ADMIN_USERS`, `EMAIL_FROM` and the grade client settings, behind its own API.
+5. Give that API its address `admin.opennote.org` (certificate, API Gateway custom domain and mapping, two CNAME records at Namecheap; `infra/lambda.md`).
 6. Add the first admin directly in the table (the command is in `infra/aws-setup.md`).
 7. Sign in with a code, add the other people, and give each their roles.
 8. Deploy the student zip and remove any `ADMIN_PASSKEY` left in `cap/prod/app`.
