@@ -1,6 +1,6 @@
 # Decision: the admin app runs as its own function, with its own address and its own token secret
 
-**Date:** 2026-12-20. Written by Claude for Kent. **Status:** decided by Kent on 2026-12-20 ("keep the student app on Lambda, separate it from the admin app"); built in the pull request that adds this note. **Not yet deployed.** *Update, same day:* the shared admin passkey described below was replaced by individual accounts with roles before anything was deployed; see `2026-12-admin-roles.md`. Where this note says "passkey", read "sign-in".
+**Date:** 2026-12-20. Written by Claude for Kent. **Status:** decided by Kent on 2026-12-20 ("keep the student app on Lambda, separate it from the admin app"); built in the pull request that adds this note. **Deployed** (the student and admin functions are live; the admin app is at `admin.opennote.org`; Kent signed in through Cognito end to end, which proved the token check against the real pool). *Update, same day:* the shared admin passkey described below was replaced by individual accounts with roles before anything was deployed; see `2026-12-admin-roles.md`. Where this note says "passkey", read "sign-in".
 **Builds on:** `docs/decisions/2026-11-launch-and-grade-return.md` and `infra/lambda.md`.
 
 ## 1. The problem

@@ -1,6 +1,6 @@
 # Admin sign-in: individual accounts with roles, replacing the shared passkey
 
-**Date:** 2026-12-20. Written by Claude for Kent. **Status:** decided by Kent on 2026-12-20 (roles admin, instructor, researcher, author; any person may hold one or more; admin is platform-only). Sign-in was first built as an emailed code through Amazon SES; on 2026-12-20 Kent found SES hard to enable and has Amazon Cognito working, so Kent chose Cognito (people created by hand in the Cognito console) and the SES version was removed before merge. Built in the pull request that adds this note. **Not yet deployed.**
+**Date:** 2026-12-20. Written by Claude for Kent. **Status:** decided by Kent on 2026-12-20 (roles admin, instructor, researcher, author; any person may hold one or more; admin is platform-only). Sign-in was first built as an emailed code through Amazon SES; on 2026-12-20 Kent found SES hard to enable and has Amazon Cognito working, so Kent chose Cognito (people created by hand in the Cognito console) and the SES version was removed before merge. Built in the pull request that adds this note. **Deployed** (the student and admin functions are live; the admin app is at `admin.opennote.org`; Kent signed in through Cognito end to end, which proved the token check against the real pool).
 
 ## 1. What was wrong
 
@@ -56,7 +56,7 @@ Pinned by `packages/backend/src/tests/adminRoles.test.ts`, which also fails if a
 | Roles inside the token | Revocation would wait for the token to expire (8 hours). |
 | Cognito users self-sign-up, or the roles kept in Cognito groups | Self-sign-up would let anyone create a Cognito identity (harmless here, but noise), and groups would split the roles between two systems. The account table stays the one place roles live. |
 
-## 6. Deployment order (the admin function is not deployed yet, so the passkey never goes live on it)
+## 6. Deployment order (followed; the passkey never went live on the admin function)
 
 1. Merge pull request 105 (the split), then this one.
 2. Create the DynamoDB table `cap-admin-users` (partition key `email`, string; on demand).

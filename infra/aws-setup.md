@@ -118,7 +118,7 @@ cd packages/backend/dist/pkg-admin   && zip -r ../../admin.zip   . && cd -
 aws lambda update-function-code --function-name cap-demo-api \
   --zip-file fileb://packages/backend/student.zip --publish --output none
 
-# the admin function (once it exists)
+# the admin function
 aws lambda update-function-code --function-name <the admin function's name> \
   --zip-file fileb://packages/backend/admin.zip --publish --output none
 ```
