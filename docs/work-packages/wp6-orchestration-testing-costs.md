@@ -57,9 +57,11 @@ Each task has a **done when** line. Do them roughly in this order.
 
 The `aud` and `deployment_id` checks are the important ones. Canvas hosted by Instructure signs every school's launches with the same keys and the same issuer name, so a valid token for another school's tool would otherwise pass.
 **Done when:** each check has a test that fails without it, using a test key pair and a fake key server inside the test (no real Canvas needed), and a launch from the real dev instance still works.
+**Status (2026-12-21):** built by Claude for Kent; not deployed. See `docs/decisions/2026-12-launch-verification.md`.
 
 **A2. Real `state` and `nonce`.** Today both are the placeholder text `TODO_generate_state`. Generate a random value for each at login, remember them, and check at launch that the returned state is one we issued, recently, and used only once. Two ways to remember: a small DynamoDB table with a time-to-live (Kent creates the table), or a signed, short-lived value with no table. **Do not use cookies for this.** In the target flow the login happens inside an iframe in Canvas, where browsers often block third-party cookies. Write a half-page note on which of the two approaches you recommend and why, and get David's view before building.
 **Done when:** a replayed launch is rejected, and a launch with a wrong or expired state is rejected.
+**Status (2026-12-21):** built (signed state plus a used-nonce table) so David can review working code; not deployed. Same decision note.
 
 **A3. Take the session token out of the address.** The launch currently redirects to `…/launch?token=<session token>`. Addresses end up in browser history and server logs. The replacement is also how the landing page signs the student in to the new tab (step 2 of the target flow). Propose a design (for example a short-lived one-time code exchanged by the student app for the session token) and get David's view first.
 **Done when:** no session token appears in any address, and the student app still signs in, including after a relaunch.
@@ -69,6 +71,7 @@ The `aud` and `deployment_id` checks are the important ones. Canvas hosted by In
 
 **A5. Make failures diagnosable.** The student sees only "LTI launch failed. Please try again from Canvas." and the cause is in CloudWatch, which Kent cannot read from his own account and you cannot read today. Add a short reference code to that page that is also written to the log with a specific, non-sensitive reason (for example `TOKEN_SIGNATURE`, `UNKNOWN_ACTIVITY`, `SESSION_STORE`). Never log the token, the login hint or any user identifier. Kent will give you read-only access to the function's logs (policy in `infra/access.md`). What the logs hold today: the method and path of each request (never the query string, so session tokens in addresses are not logged), event names and the session IDs that go with them, and no secrets.
 **Done when:** a deliberately broken launch in a test shows a reference code, and the matching log line carries the same code and a reason.
+**Status (2026-12-21):** done for launch refusals (reason and reference code); log read access for Aliyah is still open.
 
 **A6. One key per Canvas, not one for the whole server.** The server holds a single client ID and deployment ID in environment variables. The dev and production Canvas instances will each have their own. Write a one-page design note for a small registry (a list of client ID, deployment ID and environment) and how the launch picks one. Do not build it yet.
 **Done when:** the note exists and David has read it.
