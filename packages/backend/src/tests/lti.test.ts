@@ -8,6 +8,9 @@
  *   2. A request without login_hint, or with a repeated login_hint, is rejected.
  *   3. A server with no LTI settings says so, instead of "Invalid URL".
  *   4. The log line records which parameters arrived, never their values.
+ *   5. Each login gets its own random state and nonce.
+ * Launches here are real, signed ones (tests/helpers/fakePlatform.ts); each verification check
+ * has its own test in launchVerification.test.ts.
  *
  * Runs on an ephemeral port against the JSON-file store — no AWS, no Canvas.
  */
@@ -16,6 +19,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { Server } from 'http';
+import { setPlatformEnv, startKeyServer, launch as signedLaunch, AUTH_URL, CLIENT, REDIRECT, HINT, CLAIM, SUB, type KeyServer } from './helpers/fakePlatform';
 
 process.env.USE_LOCAL_DB       = 'true';
 process.env.NODE_ENV           = 'production';   // suppress app.listen's dev boot
@@ -23,19 +27,13 @@ process.env.SESSION_JWT_SECRET = 'lti-test-secret';
 process.env.CAP_LOCAL_DB_FILE  = path.join(
   fs.mkdtempSync(path.join(os.tmpdir(), 'cap-lti-test-')), 'db.json');
 
-const AUTH_URL = 'https://platform.example.test/api/lti/authorize_redirect';
-const CLIENT   = 'test-client-id';
-const REDIRECT = 'https://tool.example.test/lti/launch';
-const HINT     = 'canvas-user-hint-12345';
-
 let server: Server;
 let base: string;
+let ks: KeyServer;
 
 beforeAll(async () => {
-  process.env.LTI_OIDC_AUTH_URL = AUTH_URL;
-  process.env.LTI_CLIENT_ID     = CLIENT;
-  process.env.LTI_REDIRECT_URI  = REDIRECT;
-  process.env.LTI_PLATFORM_URL  = 'https://canvas.example.test';
+  setPlatformEnv();
+  ks = await startKeyServer();
   const { app } = await import('../app');
   // The launch tests below need the simulator module to exist in the store.
   const { seedLocalStore, localModuleConfigDb } = await import('../db/localStore');
@@ -49,7 +47,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
 
-afterAll(() => { server?.close(); });
+afterAll(async () => { server?.close(); await ks?.close(); });
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
 
@@ -77,6 +75,15 @@ describe('POST and GET /lti/oidc/login', () => {
     expect(p.get('prompt')).toBe('none');
     expect(p.get('state')).toBeTruthy();
     expect(p.get('nonce')).toBeTruthy();
+  });
+
+  it('gives each login its own random state and nonce', async () => {
+    const one = authParams(await fetch(`${base}/lti/oidc/login?${form(fields)}`, { redirect: 'manual' }));
+    const two = authParams(await fetch(`${base}/lti/oidc/login?${form(fields)}`, { redirect: 'manual' }));
+    expect(one.get('nonce')).not.toBe(two.get('nonce'));
+    expect(one.get('state')).not.toBe(two.get('state'));
+    expect((one.get('nonce') ?? '').length).toBeGreaterThanOrEqual(40);
+    expect(one.get('state')).not.toContain('TODO');
   });
 
   it('redirects a form POST the same way', async () => {
@@ -156,28 +163,11 @@ describe('logging', () => {
 });
 
 // ── Which activity a launch opens ─────────────────────────────────────────────
-// The launch token is not yet signature-checked (a known TODO), so these tests
-// hand the server an unsigned token. They cover only the choice of activity.
-const CUSTOM_CLAIM = 'https://purl.imsglobal.org/spec/lti/claim/custom';
+const CUSTOM_CLAIM = CLAIM.custom;
 
-const fakeIdToken = (custom?: Record<string, unknown>, extra?: Record<string, unknown>) => {
-  const claims = {
-    iss: 'https://canvas.example.test',
-    sub: 'student-sub-1',
-    'https://purl.imsglobal.org/spec/lti/claim/context': { id: 'ctx-1' },
-    'https://purl.imsglobal.org/spec/lti/claim/resource_link': { id: 'link-1' },
-    ...(custom ? { [CUSTOM_CLAIM]: custom } : {}),
-    ...(extra ?? {}),
-  };
-  return ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'sig'].join('.');
-};
-
-const launch = (custom?: Record<string, unknown>, extra?: Record<string, unknown>) => fetch(`${base}/lti/launch`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-  body: form({ id_token: fakeIdToken(custom, extra), state: 'x' }),
-  redirect: 'manual',
-});
+/** A real, signed launch (see helpers/fakePlatform.ts), with a custom claim and extra claims. */
+const launch = (custom?: Record<string, unknown>, extra?: Record<string, unknown>) =>
+  signedLaunch(base, ks, { ...(custom ? { [CUSTOM_CLAIM]: custom } : {}), ...(extra ?? {}) });
 
 /** The payload of the one LTI_LAUNCH_CLAIMS log line a launch writes. */
 function claimsLogPayload(spy: ReturnType<typeof vi.spyOn>): any {
@@ -292,7 +282,7 @@ describe('LTI_LAUNCH_CLAIMS logging', () => {
       expect(printed).not.toContain(LINEITEM);            // no addresses
       expect(printed).not.toContain(RETURN);
       expect(printed).not.toContain('MUST_NOT_BE_LOGGED'); // no custom values
-      expect(printed).not.toContain('student-sub-1');      // no student id
+      expect(printed).not.toContain(SUB);                  // no student id
       expect(printed).not.toContain('canvas.example.test');// no platform address
     } finally {
       spy.mockRestore();
@@ -319,8 +309,8 @@ describe('LTI_LAUNCH_CLAIMS logging', () => {
   });
 
   it('cannot be made to log arbitrary text by a hostile token', async () => {
-    // The token is unverified, so every "value-shaped" field is attacker
-    // controlled. Inject strings that would be dangerous if echoed: a fake log
+    // Even in a verified launch, every "value-shaped" field is free text set by
+    // the platform. Inject strings that would be dangerous if echoed: a fake log
     // line, an address, and an over-long param name. None may reach the log.
     const injected = 'INJECTED_LOG_LINE do not log this';
     const evilParam = `bad${'x'.repeat(200)}`;
@@ -329,7 +319,6 @@ describe('LTI_LAUNCH_CLAIMS logging', () => {
       const r = await launch(
         { activity_id: 'sim-sales-process', [evilParam]: 'v', 'has space': 'v' },
         {
-          'https://purl.imsglobal.org/spec/lti/claim/message_type': injected,
           'https://purl.imsglobal.org/spec/lti/claim/launch_presentation': {
             document_target: injected, return_url: 'https://evil.example.test/x',
           },
@@ -342,7 +331,7 @@ describe('LTI_LAUNCH_CLAIMS logging', () => {
 
       const payload = claimsLogPayload(spy);
       expect(payload.documentTarget).toBe('other');
-      expect(payload.messageType).toBe('other');
+      expect(payload.messageType).toBe('LtiResourceLinkRequest');   // anything else is refused before this line
       expect(payload.hasLineitem).toBe(true);            // presence still reported
       expect(payload.lineitemOnPlatformHost).toBeNull(); // unparseable → null
       expect(payload.agsScopes.score).toBe(false);       // non-array scope ignored

@@ -908,6 +908,24 @@ export const localSimDb = {
   },
 };
 
+// ── ltiNonceDb ───────────────────────────────────────────────────────────────
+// Same contract as db/ltiNonceDb.ts: the first use of a nonce wins. Expired rows are dropped as
+// new ones arrive (DynamoDB's time-to-live does this in the deployed table).
+
+export const localLtiNonceDb = {
+  async consume(nonce: string, ttl: number) {
+    const { createHash } = await import('crypto');
+    const key = createHash('sha256').update(nonce).digest('hex');
+    const t = table('cap-lti-nonces');
+    const now = Math.floor(Date.now() / 1000);
+    for (let i = t.length - 1; i >= 0; i--) if (t[i].ttl < now) t.splice(i, 1);
+    if (t.some(r => r.nonce === key)) return false;
+    t.push({ nonce: key, ttl });
+    save();
+    return true;
+  },
+};
+
 // ── completionDb ─────────────────────────────────────────────────────────────
 // Durable per-learner-per-activity records (B3). Keyed learnerKey+activityId,
 // same as the DynamoDB table's PK/SK.

@@ -18,6 +18,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { Server } from 'http';
+import { setPlatformEnv, startKeyServer, launch as signedLaunch, type KeyServer } from './helpers/fakePlatform';
 
 process.env.USE_LOCAL_DB       = 'true';
 process.env.NODE_ENV           = 'production';   // suppress app.listen's dev boot
@@ -26,11 +27,13 @@ process.env.CAP_LOCAL_DB_FILE  = path.join(
   fs.mkdtempSync(path.join(os.tmpdir(), 'cap-landing-test-')), 'db.json');
 process.env.FRONTEND_URL       = 'https://app.example.test';
 process.env.LTI_DEFAULT_ACTIVITY_ID = 'sim-sales-process';
+setPlatformEnv();
 
 const SIM_MODULE = 'sim-sales-process';
 
 let server: Server;
 let base: string;
+let ks: KeyServer;
 let api: {
   createSession: (ctx: any) => Promise<{ sessionToken: string }>;
   sessionDb: typeof import('../db/sessionDb')['sessionDb'];
@@ -38,6 +41,7 @@ let api: {
 };
 
 beforeAll(async () => {
+  ks = await startKeyServer();
   const { app }            = await import('../app');
   const { seedLocalStore } = await import('../db/localStore');
   const { sessionDb }      = await import('../db/sessionDb');
@@ -49,7 +53,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
 
-afterAll(() => { server?.close(); });
+afterAll(async () => { server?.close(); await ks?.close(); });
 
 const sessionIdOf = (token: string): string =>
   JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
@@ -69,18 +73,8 @@ const status = async (token?: string) => {
   return { status: r.status, body: await r.json().catch(() => null) as any };
 };
 
-// An unsigned launch token: the launch step does not verify signatures yet (a known
-// TODO), and this test is about where the launch ends up, not about the token.
-const fakeIdToken = () => {
-  const claims = { iss: 'https://canvas.example.test', sub: 'landing-sub-1' };
-  return ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'sig'].join('.');
-};
-const launch = () => fetch(`${base}/lti/launch`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-  body: new URLSearchParams({ id_token: fakeIdToken(), state: 'x' }).toString(),
-  redirect: 'manual',
-});
+// A real, signed launch (helpers/fakePlatform.ts); this file is about where it ends up.
+const launch = () => signedLaunch(base, ks);
 
 describe('where a launch lands', () => {
   it('goes to the landing page by default, with the token and phase', async () => {

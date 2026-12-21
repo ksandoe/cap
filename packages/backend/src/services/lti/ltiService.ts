@@ -5,18 +5,18 @@
  * Uses the `jose` library for JWT operations.
  *
  * Flow:
- *   1. Canvas GET or POST /lti/oidc/login → platform redirects back to Canvas OIDC auth URL
- *   2. Canvas POST /lti/launch     → platform validates JWT, creates session, issues token
- *
- * TODO: implement state/nonce generation and validation (replay protection)
- * TODO: fetch and cache Canvas JWKS for signature verification
- * TODO: extract AGS endpoint and LIS sourcedId from JWT claims
+ *   1. Canvas GET or POST /lti/oidc/login → CAP issues a state and nonce and redirects to
+ *      Canvas's authorization address
+ *   2. Canvas POST /lti/launch → CAP verifies the launch (launchVerification.ts), creates the
+ *      session and redirects the browser into the student app
  */
 import { Request, Response } from 'express';
 import { createSession }     from '../orchestrator/orchestratorService';
 import { deriveLearnerKey }  from '../identity/learnerKey';
 import { logger }            from '../eventLogger';
 import { EVENTS }            from '@cap/shared';
+import { randomBytes }       from 'crypto';
+import { issueLoginState, verifyLaunch, LaunchRefused } from './launchVerification';
 
 // LTI claim names (IMS spec URIs) used by the launch handlers below.
 const CUSTOM_CLAIM             = 'https://purl.imsglobal.org/spec/lti/claim/custom';
@@ -38,8 +38,8 @@ const AGS_SCOPE_FLAGS: Record<string, string> = {
 const asRecord = (v: unknown): Record<string, any> =>
   (typeof v === 'object' && v !== null ? v : {}) as Record<string, any>;
 
-// document_target and message_type are spec-defined enums. Because the token
-// is unverified, only recognized values are logged — anything else becomes
+// document_target and message_type are spec-defined enums. Even in a verified
+// token they are free text, so only recognized values are logged — anything else becomes
 // 'other', and a missing value stays undefined. Truncation alone would still
 // let arbitrary text (including newlines that forge log lines) into CloudWatch.
 // Values per the LTI Core spec: document_target MUST be one of frame, iframe
@@ -56,10 +56,10 @@ const MESSAGE_TYPES: ReadonlySet<string> = new Set([
 const specEnum = (v: unknown, allowed: ReadonlySet<string>): string | undefined =>
   typeof v === 'string' && v ? (allowed.has(v) ? v : 'other') : undefined;
 
-// Custom parameter names also come from the unverified token. Only names in a
+// Custom parameter names are free text too. Only names in a
 // conservative character set are logged (bounded length, capped count); the
 // rest collapse to '<invalid>'. Names are developer-chosen labels, not user
-// data — but an unverified token could put anything there, including text
+// data — but the platform could put anything there, including text
 // shaped to look like a log entry.
 const SAFE_PARAM_NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
 const MAX_PARAM_NAMES  = 32;
@@ -71,9 +71,8 @@ const MAX_PARAM_NAMES  = 32;
  * (spec enum names, scope booleans, custom parameter NAMES). Never logs claim
  * values that identify anyone or anywhere: no iss, sub, login_hint, URLs,
  * line item addresses, deployment/client IDs, or custom parameter values.
- * Runs on the unverified token, so every field must stay a flag, a fixed spec
- * name, or an allowlisted enum value — a forged launch could put anything in
- * the values.
+ * Runs only on a verified launch, but every field still stays a flag, a fixed
+ * spec name, or an allowlisted enum value: the values are free text.
  */
 function launchClaimsSummary(claims: Record<string, any>) {
   const ags        = asRecord(claims[AGS_ENDPOINT_CLAIM]);
@@ -83,9 +82,8 @@ function launchClaimsSummary(claims: Record<string, any>) {
   const custom     = asRecord(claims[CUSTOM_CLAIM]);
 
   // Does the grade address sit on the platform's own host? DIAGNOSTIC ONLY —
-  // the token is unverified, so this is never authorization or proof of a
-  // verified launch (that is task A1). Compares against LTI_PLATFORM_URL only:
-  // claims.iss is unverified AND Canvas's issuer host may legitimately differ
+  // never authorization (the grade client has its own host allowlist). Compares
+  // against LTI_PLATFORM_URL only: Canvas's issuer host may legitimately differ
   // from the AGS service host, so it is never a fallback. The host itself is
   // never logged; null when either side cannot be parsed or the env is unset.
   let lineitemOnPlatformHost: boolean | null = null;
@@ -139,9 +137,8 @@ export async function handleOidcLogin(req: Request, res: Response): Promise<void
       { statusCode: 500, code: 'LTI_NOT_CONFIGURED' });
   }
 
-  // TODO: generate state + nonce, store in short-lived DynamoDB record
-  const state = 'TODO_generate_state';
-  const nonce = 'TODO_generate_nonce';
+  // A2: a random nonce, carried in a state CAP signs; checked at launch (launchVerification.ts).
+  const { state, nonce } = await issueLoginState();
 
   const authUrl = new URL(authBase);
   authUrl.searchParams.set('scope',          'openid');
@@ -185,14 +182,14 @@ export function launchLandingPath(): '/landing' | '/launch' {
   return process.env.LTI_LANDING_PAGE?.trim().toLowerCase() === 'off' ? '/launch' : '/landing';
 }
 
+/** A short code shown to the student and written to the log line, so Kent can find the cause. */
+const referenceCode = () => randomBytes(4).toString('hex').toUpperCase();
+
 export async function handleLaunch(req: Request, res: Response): Promise<void> {
+  const ref = referenceCode();
   try {
-    // TODO: validate state from body against stored nonce
-    // TODO: fetch Canvas JWKS and verify JWT signature
-    // TODO: validate iss, aud, nonce, exp claims
-    const idToken = req.body.id_token as string;
-    const claims  = JSON.parse(Buffer.from(idToken.split('.')[1], 'base64').toString());
-    // ^ placeholder: replace with jose jwtVerify() against Canvas JWKS
+    // A1 + A2: nothing in the token is used until every check has passed.
+    const claims = await verifyLaunch(req.body?.id_token, req.body?.state);
 
     // B0: record which launch claims arrived (presence only). Diagnostics must
     // never break a launch, so a failure here is swallowed.
@@ -206,11 +203,13 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
     const custom   = claims[CUSTOM_CLAIM] ?? {};
     const moduleId = resolveActivityId(custom);
     if (!moduleId) {
-      throw new Error('LTI launch has no activity_id custom parameter and the server has no LTI_DEFAULT_ACTIVITY_ID');
+      logger.warn(EVENTS.LTI_LAUNCH_FAILED, { reason: 'NO_ACTIVITY', ref });
+      res.status(400).send(failurePage(ref));
+      return;
     }
 
     const ltiContext = {
-      canvasUuid:        deriveLearnerKey(claims.iss, claims.sub),
+      canvasUuid:        deriveLearnerKey(String(claims.iss), String(claims.sub)),   // both checked by verifyLaunch
       ltiSub:            claims.sub,   // raw — server-side only, for grade write-back
       ltiContextId:      claims['https://purl.imsglobal.org/spec/lti/claim/context']?.id,
       ltiResourceLinkId: claims['https://purl.imsglobal.org/spec/lti/claim/resource_link']?.id,
@@ -228,7 +227,18 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
     const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:3000';
     res.redirect(`${frontendUrl}${launchLandingPath()}?token=${sessionToken}&phase=${redirectPhase}`);
   } catch (err) {
-    logger.error(EVENTS.LTI_LAUNCH_FAILED, { error: String(err) });
-    res.status(400).send('LTI launch failed. Please try again from Canvas.');
+    if (err instanceof LaunchRefused) {
+      // The reason names which check failed; never the token, state, subject or an address.
+      logger.warn(EVENTS.LTI_LAUNCH_FAILED, { reason: err.reason, ref });
+      const serverSide = err.reason === 'NOT_CONFIGURED' || err.reason === 'KEYS_UNAVAILABLE';
+      res.status(serverSide ? 503 : 400).send(failurePage(ref));
+      return;
+    }
+    logger.error(EVENTS.LTI_LAUNCH_FAILED, { reason: 'INTERNAL', ref, error: String(err) });
+    res.status(500).send(failurePage(ref));
   }
+}
+
+function failurePage(ref: string): string {
+  return `LTI launch failed. Please try again from Canvas. If it keeps failing, give your instructor this reference: ${ref}`;
 }

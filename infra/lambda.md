@@ -60,9 +60,9 @@ The admin token is signed with `ADMIN_JWT_SECRET`, carries the audience `cap-adm
 |---|---|
 | Secrets Manager | `APP_SECRETS_ID`: the name or names (comma-separated) of the secrets to load (see below); unset means off |
 | Mode switches | `USE_LOCAL_DB` (must be `false` here), `SAP_MODE`, `CANVAS_MODE`, `CREDLY_MODE`, `LLM_MODE`, `ENABLE_DEV_ROUTES`, `NODE_ENV`, `ALLOWED_ORIGINS`, `TEST_ACTIVITY` (the lifecycle test activity; leave unset or `off` except while testing, see `docs/lifecycle-test-activity.md`) |
-| DynamoDB tables | `DYNAMODB_TABLE_ADMIN_USERS` (admin function only), `DYNAMODB_TABLE_SESSIONS`, `_RECIPES`, `_RECIPE_DRAFTS`, `_SAP_POOL`, `_PARAMS`, `_MODULE_CONFIG`, `_EVALUATIONS`, `_ASSETS`, `_SIM_STATE` |
+| DynamoDB tables | `DYNAMODB_TABLE_ADMIN_USERS` (admin function only), `DYNAMODB_TABLE_LTI_NONCES` (student function only; default `cap-lti-nonces`), `DYNAMODB_TABLE_SESSIONS`, `_RECIPES`, `_RECIPE_DRAFTS`, `_SAP_POOL`, `_PARAMS`, `_MODULE_CONFIG`, `_EVALUATIONS`, `_ASSETS`, `_SIM_STATE` |
 | Retention | `SIM_STATE_TTL_DAYS`, `SESSION_TTL_HOURS`, `SAVED_TTL_DAYS` |
-| Canvas launch | `LTI_CLIENT_ID`, `LTI_REDIRECT_URI`, `LTI_OIDC_AUTH_URL`, `LTI_DEFAULT_ACTIVITY_ID`, `LTI_LANDING_PAGE`, `FRONTEND_URL`. `LTI_DEPLOYMENT_ID`, `LTI_PLATFORM_URL` and `LTI_PLATFORM_JWKS_URL` are set on the function but not read by the code yet (they are for launch verification, work package 6 task A1) |
+| Canvas launch | `LTI_CLIENT_ID`, `LTI_REDIRECT_URI`, `LTI_OIDC_AUTH_URL`, `LTI_DEFAULT_ACTIVITY_ID`, `LTI_LANDING_PAGE`, `FRONTEND_URL`. `LTI_PLATFORM_URL` (the issuer), `LTI_PLATFORM_JWKS_URL` (Canvas's key set, https), `LTI_DEPLOYMENT_ID` and `LTI_CLIENT_ID` are **required by launch verification**: without any of them every launch is refused (503). Refusal reasons are listed in `docs/decisions/2026-12-launch-verification.md` |
 | AI model | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_AUTH_STYLE`, `OPENAI_API_VERSION` |
 | Aurora (only if used) | `AURORA_RESOURCE_ARN`, `AURORA_SECRET_ARN`, `AURORA_DATABASE`, `DATABASE_URL`. `AURORA_SECRET_ARN` points at a Secrets Manager secret, the one place Secrets Manager is used |
 
