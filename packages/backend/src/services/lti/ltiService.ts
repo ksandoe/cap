@@ -18,6 +18,7 @@ import { EVENTS }            from '@cap/shared';
 import { randomBytes }       from 'crypto';
 import { issueLoginState, verifyLaunch, LaunchRefused } from './launchVerification';
 import { resolveActivity } from './activityBinding';
+import { issueSetupTicket, renderPicker } from './setupPage';
 
 // LTI claim names (IMS spec URIs) used by the launch handlers below.
 const CUSTOM_CLAIM             = 'https://purl.imsglobal.org/spec/lti/claim/custom';
@@ -186,10 +187,12 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
     // The activity comes from the placement's binding (A7, activityBinding.ts).
     // No name/email/roster claims are read.
     const custom = claims[CUSTOM_CLAIM] ?? {};
-    const { moduleId, source, linkRef } = await resolveActivity(claims, custom);
+    const { moduleId, source, linkRef, platformKey, linkKey, titles } = await resolveActivity(claims, custom);
     if (!moduleId) {
-      logger.warn(EVENTS.LTI_LAUNCH_FAILED, { reason: 'UNBOUND_LINK', ref, linkRef });
-      res.status(409).send(notSetUpPage(ref));
+      // Not mapped yet (for example a new term's course copy): offer the activity picker.
+      logger.info(EVENTS.LTI_LINK_SETUP_SHOWN, { linkRef });
+      const t = { platformKey, linkKey, titles };
+      res.send(await renderPicker(await issueSetupTicket(t), t));
       return;
     }
 
@@ -222,10 +225,6 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
     logger.error(EVENTS.LTI_LAUNCH_FAILED, { reason: 'INTERNAL', ref, error: String(err) });
     res.status(500).send(failurePage(ref));
   }
-}
-
-function notSetUpPage(ref: string): string {
-  return `This assignment is not connected to an activity yet. Please tell your instructor, and give them this reference: ${ref}`;
 }
 
 function failurePage(ref: string): string {

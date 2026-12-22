@@ -1,20 +1,23 @@
 /**
  * bindingDb.ts — which CAP activity each Canvas placement (resource link) opens (task A7,
- * docs/decisions/2026-11-launch-and-grade-return.md §10).
+ * docs/decisions/2026-12-activity-binding.md).
  *
  * PK: platformKey = iss | deployment_id      SK: linkKey = context_id | resource_link_id
- * (each part URI-encoded, so a "|" inside an identifier cannot make two keys collide).
+ * (each part URI-encoded, so a "|" inside an identifier cannot make two keys collide, and no
+ * key from a launch can start with "#").
  *
- * A row is created the first time a VERIFIED launch arrives from a placement that has no
- * activity yet ("seen"), carrying the course and assignment titles Canvas sent, so a staff
- * member can recognise it in the admin app and choose its activity ("bound"). Rows hold no
- * learner data: only Canvas placement identifiers, titles, times and the staff action.
+ * Two kinds of row share the table:
+ *   - a PLACEMENT row per Canvas assignment seen at a verified launch: titles, times, and once
+ *     bound, the activity;
+ *   - a LOCK row per (course, activity) that is bound, linkKey = "#activity|<context>|<activity>",
+ *     holding the placement that has it. Locks make "one assignment per activity in a course"
+ *     hold even when two people choose at once: a bind writes the placement and its lock in one
+ *     transaction, and the lock's condition refuses a second holder.
  *
- * Table DYNAMODB_TABLE_ACTIVITY_BINDINGS (default cap-activity-bindings). The student function
- * reads it and records seen placements; the admin function lists, binds and unbinds.
- * When USE_LOCAL_DB=true this delegates to the JSON-file store in localStore.ts.
+ * Rows hold no learner data. Table DYNAMODB_TABLE_ACTIVITY_BINDINGS (default
+ * cap-activity-bindings). When USE_LOCAL_DB=true this delegates to localStore.ts.
  */
-import { GetCommand, UpdateCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, UpdateCommand, QueryCommand, ScanCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { makeDocClient } from './ddbClient';
 import { USE_LOCAL_DB } from '../config/env';
 import { localBindingDb } from './localStore';
@@ -31,21 +34,49 @@ export interface ActivityBinding {
   boundBy?: string;
 }
 
+export interface Titles { contextTitle?: string; resourceLinkTitle?: string }
+
+/** ok; not_found (no such placement, when it must exist); already_bound (setup on a bound
+ *  placement); conflict (the placement changed meanwhile); taken (the activity is bound to
+ *  another assignment in the same course). */
+export type BindResult = 'ok' | 'not_found' | 'already_bound' | 'conflict' | 'taken';
+
+export interface BindOptions {
+  /** Admin: the placement must already exist. Setup at launch creates it if a write failed earlier. */
+  mustExist: boolean;
+  /** Setup at launch: refuse if the placement already has an activity. */
+  onlyIfUnbound: boolean;
+  /** Titles to store if the row is created here. */
+  titles?: Titles;
+}
+
 export interface BindingStore {
   get(platformKey: string, linkKey: string): Promise<ActivityBinding | null>;
   /** Record (or refresh) a placement seen at launch without a binding. Never touches activityId. */
-  noteSeen(platformKey: string, linkKey: string, titles: { contextTitle?: string; resourceLinkTitle?: string }, now: string): Promise<void>;
-  /** Bind a placement that has been seen. False if no such placement exists. */
-  bind(platformKey: string, linkKey: string, activityId: string, by: string, now: string): Promise<boolean>;
-  /** Remove a placement's activity (it becomes "seen" again). False if no such placement exists. */
+  noteSeen(platformKey: string, linkKey: string, titles: Titles, now: string): Promise<void>;
+  bind(platformKey: string, linkKey: string, activityId: string, by: string, now: string, opts: BindOptions): Promise<BindResult>;
+  /** Remove a placement's activity (it becomes unbound again). False if no such placement exists. */
   unbind(platformKey: string, linkKey: string, by: string, now: string): Promise<boolean>;
+  /** Placements only, never locks. */
   list(): Promise<ActivityBinding[]>;
+  /** Placements in one course (same platform and context), never locks. */
+  listForContext(platformKey: string, contextPart: string): Promise<ActivityBinding[]>;
 }
+
+export const LOCK_PREFIX = '#activity|';
+export const contextPart = (linkKey: string) => linkKey.split('|')[0];
+export const lockKey = (linkKey: string, activityId: string) =>
+  `${LOCK_PREFIX}${contextPart(linkKey)}|${encodeURIComponent(activityId)}`;
+export const isLock = (r: { linkKey: string }) => r.linkKey.startsWith('#');
 
 const ddb   = makeDocClient();
 const TABLE = process.env.DYNAMODB_TABLE_ACTIVITY_BINDINGS ?? 'cap-activity-bindings';
 
 const isConditionFailure = (e: unknown) => (e as any)?.name === 'ConditionalCheckFailedException';
+const cancelReasons = (e: unknown): string[] =>
+  (e as any)?.name === 'TransactionCanceledException'
+    ? ((e as any).CancellationReasons ?? []).map((r: any) => r?.Code ?? 'None')
+    : [];
 
 const ddbBindingDb: BindingStore = {
   async get(platformKey, linkKey) {
@@ -66,28 +97,72 @@ const ddbBindingDb: BindingStore = {
     }));
   },
 
-  async bind(platformKey, linkKey, activityId, by, now) {
+  async bind(platformKey, linkKey, activityId, by, now, opts) {
+    const current = await ddbBindingDb.get(platformKey, linkKey);
+    if (!current && opts.mustExist) return 'not_found';
+    if (current?.activityId && opts.onlyIfUnbound) return 'already_bound';
+    const old = current?.activityId;
+    if (old === activityId) return 'ok';
+
+    // The placement must still be as we read it (absent, unbound, or bound to `old`).
+    const cond = !current ? 'attribute_not_exists(linkKey)'
+      : old ? 'activityId = :old' : 'attribute_exists(linkKey) AND attribute_not_exists(activityId)';
+    const values: Record<string, unknown> = { ':a': activityId, ':now': now, ':by': by };
+    if (old) values[':old'] = old;
+    const sets = ['activityId = :a', 'boundAt = :now', 'boundBy = :by'];
+    const names: Record<string, string> = {};
+    if (!current) {
+      sets.push('firstSeenAt = :now', 'lastSeenAt = :now');
+      if (opts.titles?.contextTitle)      { sets.push('#ct = :ct'); names['#ct'] = 'contextTitle';      values[':ct'] = opts.titles.contextTitle; }
+      if (opts.titles?.resourceLinkTitle) { sets.push('#rt = :rt'); names['#rt'] = 'resourceLinkTitle'; values[':rt'] = opts.titles.resourceLinkTitle; }
+    }
+    const items: any[] = [
+      { Update: {
+        TableName: TABLE, Key: { platformKey, linkKey }, ConditionExpression: cond,
+        UpdateExpression: 'SET ' + sets.join(', '), ExpressionAttributeValues: values,
+        ...(Object.keys(names).length ? { ExpressionAttributeNames: names } : {}),
+      } },
+      { Put: {
+        TableName: TABLE, Item: { platformKey, linkKey: lockKey(linkKey, activityId), holder: linkKey },
+        ConditionExpression: 'attribute_not_exists(linkKey) OR holder = :lk',
+        ExpressionAttributeValues: { ':lk': linkKey },
+      } },
+    ];
+    // Free the old activity's lock, but only if this placement holds it.
+    if (old) items.push({ Delete: {
+      TableName: TABLE, Key: { platformKey, linkKey: lockKey(linkKey, old) },
+      ConditionExpression: 'attribute_not_exists(linkKey) OR holder = :lk',
+      ExpressionAttributeValues: { ':lk': linkKey },
+    } });
     try {
-      await ddb.send(new UpdateCommand({
-        TableName: TABLE, Key: { platformKey, linkKey },
-        ConditionExpression: 'attribute_exists(linkKey)',
-        UpdateExpression: 'SET activityId = :a, boundAt = :now, boundBy = :by',
-        ExpressionAttributeValues: { ':a': activityId, ':now': now, ':by': by },
-      }));
-      return true;
-    } catch (e) { if (isConditionFailure(e)) return false; throw e; }
+      await ddb.send(new TransactWriteCommand({ TransactItems: items }));
+      return 'ok';
+    } catch (e) {
+      const reasons = cancelReasons(e);
+      if (reasons[1] === 'ConditionalCheckFailed') return 'taken';
+      if (reasons[0] === 'ConditionalCheckFailed') return 'conflict';
+      throw e;
+    }
   },
 
   async unbind(platformKey, linkKey, by, now) {
+    const current = await ddbBindingDb.get(platformKey, linkKey);
+    if (!current) return false;
+    const items: any[] = [{ Update: {
+      TableName: TABLE, Key: { platformKey, linkKey },
+      ConditionExpression: 'attribute_exists(linkKey)',
+      UpdateExpression: 'REMOVE activityId SET boundAt = :now, boundBy = :by',
+      ExpressionAttributeValues: { ':now': now, ':by': by },
+    } }];
+    if (current.activityId) items.push({ Delete: {
+      TableName: TABLE, Key: { platformKey, linkKey: lockKey(linkKey, current.activityId) },
+      ConditionExpression: 'attribute_not_exists(linkKey) OR holder = :lk',
+      ExpressionAttributeValues: { ':lk': linkKey },
+    } });
     try {
-      await ddb.send(new UpdateCommand({
-        TableName: TABLE, Key: { platformKey, linkKey },
-        ConditionExpression: 'attribute_exists(linkKey)',
-        UpdateExpression: 'REMOVE activityId SET boundAt = :now, boundBy = :by',
-        ExpressionAttributeValues: { ':now': now, ':by': by },
-      }));
+      await ddb.send(new TransactWriteCommand({ TransactItems: items }));
       return true;
-    } catch (e) { if (isConditionFailure(e)) return false; throw e; }
+    } catch (e) { if (isConditionFailure(e) || cancelReasons(e).length) return false; throw e; }
   },
 
   async list() {
@@ -95,6 +170,21 @@ const ddbBindingDb: BindingStore = {
     let start: Record<string, unknown> | undefined;
     do {
       const r = await ddb.send(new ScanCommand({ TableName: TABLE, ExclusiveStartKey: start }));
+      items.push(...((r.Items ?? []) as ActivityBinding[]));
+      start = r.LastEvaluatedKey;
+    } while (start);
+    return items.filter(r => !isLock(r));
+  },
+
+  async listForContext(platformKey, ctx) {
+    const items: ActivityBinding[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const r = await ddb.send(new QueryCommand({
+        TableName: TABLE, ExclusiveStartKey: start,
+        KeyConditionExpression: 'platformKey = :p AND begins_with(linkKey, :c)',
+        ExpressionAttributeValues: { ':p': platformKey, ':c': `${ctx}|` },
+      }));
       items.push(...((r.Items ?? []) as ActivityBinding[]));
       start = r.LastEvaluatedKey;
     } while (start);

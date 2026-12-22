@@ -40,10 +40,16 @@ export function AssignmentsPage() {
       setRows(r.bindings);
       setActivities(r.activities);
       setChoice(Object.fromEntries(r.bindings.map((b: Row) => [rowKey(b), b.activityId ?? ''])));
-    } catch (e: any) { setError(e.message); }
+    } catch (e: any) { setError(said(e)); }
     finally { setLoaded(true); }
   }
   useEffect(() => { void load(); }, []);
+
+  /** The server's own message for an "API 409: {json}" error, else the error as is. */
+  const said = (e: any): string => {
+    const m = /^API \d+: (.*)$/s.exec(String(e?.message ?? e));
+    try { return m ? (JSON.parse(m[1])?.error?.message ?? m[1]) : String(e?.message ?? e); } catch { return m![1]; }
+  };
 
   async function save(r: Row) {
     const activityId = choice[rowKey(r)];
@@ -61,18 +67,18 @@ export function AssignmentsPage() {
       }
       setNote(`Saved: "${r.resourceLinkTitle ?? 'assignment'}" now opens ${activityId}.`);
       await load();
-    } catch (e: any) { setError(e.message); }
+    } catch (e: any) { setError(said(e)); }
     finally { setBusy(null); }
   }
 
   async function unbind(r: Row) {
-    if (!window.confirm(`Stop "${r.resourceLinkTitle ?? 'this assignment'}" opening an activity? Students launching it will see "not set up yet".`)) return;
+    if (!window.confirm(`Stop "${r.resourceLinkTitle ?? 'this assignment'}" opening an activity? The next launch will ask which activity it opens.`)) return;
     setBusy(rowKey(r)); setError(null); setNote(null);
     try {
       await adminApi.admin.bindings.unbind({ platformKey: r.platformKey, linkKey: r.linkKey });
       setNote(`"${r.resourceLinkTitle ?? 'Assignment'}" no longer opens an activity.`);
       await load();
-    } catch (e: any) { setError(e.message); }
+    } catch (e: any) { setError(said(e)); }
     finally { setBusy(null); }
   }
 
@@ -80,9 +86,9 @@ export function AssignmentsPage() {
     <div style={{ maxWidth: 1100 }}>
       <h2 style={{ color: '#1e6b34' }}>Canvas assignments</h2>
       <p style={{ color: '#666', fontSize: 14, lineHeight: 1.6 }}>
-        Choose which activity each Canvas assignment opens. An assignment appears here after it
-        has been launched once from Canvas (as yourself or the Test Student). Until it is set up,
-        students who launch it see a "not set up yet" message.
+        Which activity each Canvas assignment opens. The first launch of an assignment asks which
+        activity it opens; this page shows the choices made and lets you change them. Each activity
+        can be used by one assignment per course. An assignment appears here after its first launch.
       </p>
 
       {error && <p style={{ color: '#a33' }}>{error}</p>}

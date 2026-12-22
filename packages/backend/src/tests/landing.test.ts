@@ -19,6 +19,7 @@ import os from 'os';
 import path from 'path';
 import type { Server } from 'http';
 import { setPlatformEnv, startKeyServer, launch as signedLaunch, type KeyServer } from './helpers/fakePlatform';
+import { bindPlacement } from './helpers/bindPlacement';
 
 process.env.USE_LOCAL_DB       = 'true';
 process.env.NODE_ENV           = 'production';   // suppress app.listen's dev boot
@@ -26,7 +27,6 @@ process.env.SESSION_JWT_SECRET = 'landing-test-secret';
 process.env.CAP_LOCAL_DB_FILE  = path.join(
   fs.mkdtempSync(path.join(os.tmpdir(), 'cap-landing-test-')), 'db.json');
 process.env.FRONTEND_URL       = 'https://app.example.test';
-process.env.LTI_DEFAULT_ACTIVITY_ID = 'sim-sales-process';
 setPlatformEnv();
 
 const SIM_MODULE = 'sim-sales-process';
@@ -48,6 +48,7 @@ beforeAll(async () => {
   const orchestrator       = await import('../services/orchestrator/orchestratorService');
   const { launchLandingPath } = await import('../services/lti/ltiService');
   seedLocalStore();
+  await bindPlacement('sim-sales-process');   // A7: the test placement opens the simulator
   api = { createSession: orchestrator.createSession as any, sessionDb, launchLandingPath };
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as any).port}`;

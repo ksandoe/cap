@@ -29,13 +29,13 @@ import {
   setPlatformEnv, startKeyServer, login, idToken, postLaunch, launch,
   CLAIM, PLATFORM, CLIENT, SUB, type KeyServer,
 } from './helpers/fakePlatform';
+import { bindPlacement } from './helpers/bindPlacement';
 
 process.env.USE_LOCAL_DB       = 'true';
 process.env.NODE_ENV           = 'production';
 process.env.SESSION_JWT_SECRET = 'launch-verification-test-secret';
 process.env.LEARNER_KEY_SECRET = 'launch-verification-learner-secret';
 process.env.CAP_LOCAL_DB_FILE  = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cap-launchverify-test-')), 'db.json');
-process.env.LTI_DEFAULT_ACTIVITY_ID = 'sim-sales-process';
 process.env.FRONTEND_URL       = 'https://app.example.test';
 setPlatformEnv();
 
@@ -57,6 +57,7 @@ beforeAll(async () => {
   const { seedLocalStore, localModuleConfigDb } = await import('../db/localStore');
   const { PILOT_ASSIGNMENT } = await import('@cap/sim-engine');
   seedLocalStore();
+  await bindPlacement('sim-sales-process');   // A7: the test placement opens the simulator
   await localModuleConfigDb.saveConfig({
     moduleId: 'sim-sales-process', overallMin: 60, dimensionFloor: 40,
     activityKind: 'sim', simAssignmentId: PILOT_ASSIGNMENT.id,

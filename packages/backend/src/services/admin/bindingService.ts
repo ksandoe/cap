@@ -7,8 +7,10 @@
  *   POST /admin/bindings/unbind   → { platformKey, linkKey }
  *
  * Instructor role. Only placements already seen can be bound (the row must exist), and only to
- * an active activity. Changing an existing binding to another activity needs confirm: true,
- * because students who started the old activity start the new one afresh.
+ * an active activity that no other assignment in the same course uses. Changing an existing
+ * binding to another activity needs confirm: true, because students who started the old
+ * activity start the new one afresh. Unbound placements can also be set up from Canvas itself,
+ * on the page an unmapped launch shows (services/lti/setupPage.ts).
  */
 import { Request, Response } from 'express';
 import { bindingDb } from '../../db/bindingDb';
@@ -59,8 +61,11 @@ export async function bindHandler(req: Request, res: Response): Promise<void> {
       `This placement already opens "${current.activityId}". Students who started it will start "${activityId}" afresh. Confirm to change it.`);
   }
 
-  const ok = await bindingDb.bind(platformKey, linkKey, activityId, actor(req), new Date().toISOString());
-  if (!ok) return bad(res, 404, 'NOT_FOUND', 'That placement no longer exists.');
+  const result = await bindingDb.bind(platformKey, linkKey, activityId, actor(req), new Date().toISOString(),
+    { mustExist: true, onlyIfUnbound: false });
+  if (result === 'not_found') return bad(res, 404, 'NOT_FOUND', 'That placement no longer exists.');
+  if (result === 'taken') return bad(res, 409, 'ACTIVITY_IN_USE', 'Another assignment in this course already opens that activity. Unset it there first.');
+  if (result === 'conflict') return bad(res, 409, 'CHANGED', 'Someone changed this assignment meanwhile. Reload and try again.');
   logger.info(EVENTS.ACTIVITY_BINDING_CHANGED, {
     linkRef: linkRef(platformKey, linkKey), from: current.activityId ?? null, to: activityId, by: actor(req),
   });

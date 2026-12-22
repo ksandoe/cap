@@ -20,6 +20,7 @@ import os from 'os';
 import path from 'path';
 import type { Server } from 'http';
 import { setPlatformEnv, startKeyServer, launch as signedLaunch, AUTH_URL, CLIENT, REDIRECT, HINT, CLAIM, SUB, type KeyServer } from './helpers/fakePlatform';
+import { bindPlacement } from './helpers/bindPlacement';
 
 process.env.USE_LOCAL_DB       = 'true';
 process.env.NODE_ENV           = 'production';   // suppress app.listen's dev boot
@@ -176,43 +177,32 @@ function claimsLogPayload(spy: ReturnType<typeof vi.spyOn>): any {
   return call![1];
 }
 
-/** Run `body` with LTI_DEFAULT_ACTIVITY_ID set (or removed), then restore it. */
-async function withDefaultActivity(value: string | undefined, body: () => Promise<void>) {
-  const saved = process.env.LTI_DEFAULT_ACTIVITY_ID;
-  if (value === undefined) delete process.env.LTI_DEFAULT_ACTIVITY_ID;
-  else process.env.LTI_DEFAULT_ACTIVITY_ID = value;
-  try { await body(); }
-  finally {
-    if (saved === undefined) delete process.env.LTI_DEFAULT_ACTIVITY_ID;
-    else process.env.LTI_DEFAULT_ACTIVITY_ID = saved;
-  }
-}
-
 describe('POST /lti/launch', () => {
-  it('opens the default activity when Canvas sends no custom parameter', async () => {
-    await withDefaultActivity('sim-sales-process', async () => {
-      const r = await launch();
-      expect(r.status).toBe(302);
-      // A launch lands on the landing page, which passes straight on to the
-      // activity when it is not in a frame (see landing.test.ts).
-      expect(r.headers.get('location') ?? '').toContain('/landing?token=');
-    });
+  // Which activity a placement opens, and the setup page, are covered in activityBinding.test.ts.
+  it('shows the setup page for an assignment that is not mapped yet, even with LTI_DEFAULT_ACTIVITY_ID set', async () => {
+    process.env.LTI_DEFAULT_ACTIVITY_ID = 'sim-sales-process';   // no longer read
+    try {
+      const r = await launch(undefined, { [CLAIM.resourceLink]: { id: 'not-mapped' } });
+      expect(r.status).toBe(200);
+      expect(await r.text()).toMatch(/Set up this assignment/);
+    } finally { delete process.env.LTI_DEFAULT_ACTIVITY_ID; }
   });
 
-  it('fails when there is neither a custom parameter nor a default', async () => {
-    await withDefaultActivity(undefined, async () => {
-      expect((await launch()).status).toBe(409);
-    });
+  it('opens the mapped activity when Canvas sends no custom parameter', async () => {
+    await bindPlacement('sim-sales-process');
+    const r = await launch();
+    expect(r.status).toBe(302);
+    // A launch lands on the landing page, which passes straight on to the
+    // activity when it is not in a frame (see landing.test.ts).
+    expect(r.headers.get('location') ?? '').toContain('/landing?token=');
   });
 
-  it('keeps the activity the launch names instead of swapping in the default', async () => {
-    await withDefaultActivity('sim-sales-process', async () => {
-      const r = await launch({ activity_id: 'other-activity' });
-      expect(r.status).toBe(302);
-      const token = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
-      const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-      expect(payload.moduleId).toBe('other-activity');
-    });
+  it('keeps the activity the launch names instead of the mapped one', async () => {
+    const r = await launch({ activity_id: 'other-activity' });
+    expect(r.status).toBe(302);
+    const token = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
+    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    expect(payload.moduleId).toBe('other-activity');
   });
 });
 
@@ -271,10 +261,8 @@ describe('LTI_LAUNCH_CLAIMS logging', () => {
   it('reports absence cleanly when Canvas sends none of the grade claims', async () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
-      await withDefaultActivity('sim-sales-process', async () => {
-        const r = await launch({ activity_id: 'sim-sales-process' });
-        expect(r.status).toBe(302);
-      });
+      const r = await launch({ activity_id: 'sim-sales-process' });
+      expect(r.status).toBe(302);
       const payload = claimsLogPayload(spy);
       expect(payload.hasLineitem).toBe(false);
       expect(payload.agsScopes.otherCount).toBe(0);
