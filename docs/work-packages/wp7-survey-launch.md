@@ -34,39 +34,41 @@ An activity (module) can be of kind `survey`, with a `surveyAddress`. Authors se
 
 ## S3. Survey tickets and `/survey/start`
 
-New table `cap-survey-tickets`: partition key `ticketHash` (string), time to live on `ttl`. A row holds the learner key, activity ID, session ID, created time and `ttl` (30 days to start with). `/survey/start` requires the student's session token, refuses any activity that is not a survey, checks the saved address against `SURVEY_HOST_ALLOWLIST` again, issues a ticket (32 random bytes, base64url), stores its SHA-256 hash, and redirects to `<surveyAddress>?ct=<ticket>`. It uses the same token hand-off as the existing activity button.
+New table `cap-survey-tickets`: partition key `ticketHash` (string), time to live on `ttl`. A row holds the learner key, activity ID, session ID, created time and `ttl` (30 days to start with). `/survey/start` requires the student's session token, refuses any activity that is not a survey, refuses a learner who has already completed this survey (decision note §5a), checks the saved address against `SURVEY_HOST_ALLOWLIST` again, issues a ticket (32 random bytes, base64url), stores its SHA-256 hash, and redirects to `<surveyAddress>?ct=<ticket>`. It uses the same token hand-off as the existing activity button.
 
-**Done when:** each press gives a new ticket; only the hash is stored; a non-survey session is refused; the redirect host is always the saved address's host; nothing logs the ticket or learner key.
+**Done when:** each press gives a new ticket; only the hash is stored; a non-survey session is refused; a completed learner is refused; the redirect host is always the saved address's host; nothing logs the ticket or learner key.
 
 ## S4. `/survey/resolve` and `/survey/complete`
 
 Both are `POST`, JSON `{ "ct": "<ticket>" }`, and require the header `X-CAP-Survey-Secret` to equal `SURVEY_SERVICE_SECRET` (constant-time compare; the secret lives in `cap/prod/app`, so add its name to the Secrets Manager loader's allowlist in `config/secretsManager.ts`; with no secret set, both answer 503). Both are rate-limited and log only a reference (a hash prefix) and a reason.
 
-- **resolve** returns `{ "learnerKey": "lk-…" }` for a live ticket, otherwise 404 with no detail.
-- **complete** marks the activity complete for the ticket's learner and posts 1.0 through the existing completion record and grade client, returning `{ "status": "recorded" }`. It must work **from the completion record, not the session**: the student may finish days after the session has expired. Calling it again for the same ticket returns the same answer and posts nothing new. The request body is never stored and may hold nothing but the ticket; anything else is ignored.
+- **resolve** returns `{ "status": "ok", "learnerKey": "lk-…" }` for a live ticket, `{ "status": "already_completed" }` (no key) if the ticket's learner has completed this survey, otherwise 404 with no detail.
+- **complete** marks the activity complete for the ticket's learner and posts 1.0 through the existing completion record and grade client. It must work **from the completion record, not the session**: the student may finish days after the session has expired. **The first completion for a learner and survey wins** (a conditional write that records the winning ticket's hash): it returns `{ "status": "recorded" }`. A completion from any other ticket returns `{ "status": "duplicate" }` and posts nothing. The same ticket calling again gets the same answer as its first call. The request body is never stored and may hold nothing but the ticket; anything else is ignored.
+- **No reset:** the lifecycle test's reset and any other code path that deletes a completion record must refuse a survey activity.
 
-**Done when:** tests cover wrong secret (401), missing secret setting (503), unknown or expired ticket (404), repeat completion (no second post), completion after the session has expired, no ticket or learner key in any log line, and the grade post going to the same place a finished activity's would. Break each check on purpose and see a test fail.
+**Done when:** tests cover wrong secret (401), missing secret setting (503), unknown or expired ticket (404), `already_completed` from resolve, two tickets completing at the same time (exactly one `recorded`, one `duplicate`, one grade post), the same ticket completing twice (same answer, no second post), completion after the session has expired, reset refused for a survey, no ticket or learner key in any log line, and the grade post going to the same place a finished activity's would. Break each check on purpose and see a test fail.
 
 ## S5. `/survey/done` and survey wording
 
-A static student page: "You're done. You can close this tab and return to Canvas." It tries `window.close()`. It reads nothing and records nothing. On the landing page, a survey activity's button says "Start the survey" and the status says "Not started" or "Completed".
+A static student page: "You're done. You can close this tab and return to Canvas." It tries `window.close()`. It reads nothing and records nothing. On the landing page, a survey activity's button says "Start the survey" and the status says "Not started". After completion the page says "Completed" and shows no button.
 
 ## S6. Admin "mark complete"
 
-For the case where Qualtrics' complete call failed. An admin page takes a pasted list of learner keys (from the Qualtrics export of finished responses), shows how many match a survey activity's completion records, and on confirmation marks those complete and posts 1.0. It never stores the list. The role that may use it is an open question in the decision note (§8.5).
+For the case where Qualtrics' complete call failed. An admin page takes a pasted list of learner keys (from the Qualtrics export of finished responses), shows how many match a survey activity's completion records, and on confirmation marks those complete and posts 1.0. It never stores the list. It only adds completions and never removes one, so it cannot open the survey to a retake. The role that may use it is an open question in the decision note (§8.5).
 
 ## S7. Qualtrics setup guide and end-to-end test
 
 Write `docs/qualtrics-survey-setup.md` for whoever builds the survey (probably Arash):
-1. Survey flow, first element: embedded data `ct` (from the address) and `learnerKey` (empty).
-2. Then a Web Service element: `POST https://coach.opennote.org/survey/resolve`, JSON body `{"ct": "${e://Field/ct}"}`, header `X-CAP-Survey-Secret`, response field `learnerKey` saved to embedded data `learnerKey`.
-3. A branch: if `learnerKey` is empty, show the "start again from Canvas" message and end without recording.
+1. Survey flow, first element: embedded data `ct` (from the address), and `learnerKey`, `resolveStatus` and `capStatus` (all empty).
+2. Then a Web Service element: `POST https://coach.opennote.org/survey/resolve`, JSON body `{"ct": "${e://Field/ct}"}`, header `X-CAP-Survey-Secret`; response fields `status` saved to `resolveStatus` and `learnerKey` saved to `learnerKey`.
+3. Branches: if `resolveStatus` is `already_completed`, show "You have already completed this survey" and end. If `learnerKey` is empty for any other reason, show the "start again from Canvas" message and end. Both come before the consent question.
 4. The consent form and the survey; both consent branches rejoin.
-5. A Web Service element: `POST https://coach.opennote.org/survey/complete`, same body and header.
+5. A Web Service element: `POST https://coach.opennote.org/survey/complete`, same body and header; response field `status` saved to `capStatus`.
 6. End of Survey: redirect to `https://coach.opennote.org/survey/done`.
 7. Survey options: **Anonymize responses** on.
+8. For the analysis: the counted response for each learner key is the one with `capStatus = recorded`; exclude `duplicate` and empty.
 
-Then one end-to-end run on the dev Canvas with a test survey (synthetic answers only): launch, start, consent, complete, Completed in the frame, 1.0 in the dev gradebook, and the learner key in the Qualtrics response matching CAP's (check by the reference, not by pasting keys into chat or files).
+Then one end-to-end run on the dev Canvas with a test survey (synthetic answers only): launch, start, consent, complete, Completed in the frame, 1.0 in the dev gradebook, and the learner key in the Qualtrics response matching CAP's (check by the reference, not by pasting keys into chat or files). Then try to take it again three ways (relaunch from Canvas, reuse an old open tab, two tabs at once) and confirm: no button, `already_completed`, and exactly one `recorded` response.
 
 ## S8. End-of-term "keep only consenting learners" job
 

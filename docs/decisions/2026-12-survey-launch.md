@@ -1,6 +1,6 @@
 # Decision (proposed): the consent survey launches from Canvas through CAP, and Qualtrics reports completion server to server
 
-**Date:** 2026-12-21. Written by Claude for Kent. **Status: proposed.** The decisions in §2 are Kent's (2026-12-20/21); the flow in §3 is the design Kent asked to have written up on 2026-12-21. Not yet reviewed by David or Arash.
+**Date:** 2026-12-21. Written by Claude for Kent. **Status: proposed.** The decisions in §2 are Kent's (2026-12-20/21); the flow in §3 is the design Kent asked to have written up on 2026-12-21. Not yet reviewed by David or Arash. **Updated 2026-12-21:** one counted response per student (§5a), at Kent's request: two responses could hold contradictory consent answers.
 **Builds on:** `docs/decisions/2026-11-launch-and-grade-return.md` (landing page, completion record, grade return), `docs/decisions/2026-12-launch-verification.md` (A1, A2), the A7 design note (activity chosen by resource link; PR 96, open).
 **Work package:** `docs/work-packages/wp7-survey-launch.md`.
 
@@ -21,11 +21,11 @@ Students should meet the survey the same way they meet a CAP activity: a Canvas 
 
 ## 3. The flow
 
-1. **Canvas to the framed landing page.** The assignment launches CAP. CAP verifies the launch (A1), finds the activity from the resource link (A7), and shows the existing landing page in the Canvas frame. For a survey the button reads "Start the survey" and the status reads "Not started" or "Completed".
+1. **Canvas to the framed landing page.** The assignment launches CAP. CAP verifies the launch (A1), finds the activity from the resource link (A7), and shows the existing landing page in the Canvas frame. For a survey the button reads "Start the survey" and the status reads "Not started". Once the survey is complete the page says "Completed" and shows no button (§5a).
 2. **The button opens a new tab** at CAP's `/survey/start`. CAP issues a random, single-purpose **survey ticket** for this learner and activity, stores a hash of it, and redirects the tab to the activity's Qualtrics survey with only the ticket in the address: `<survey address>?ct=<ticket>`.
-3. **Qualtrics resolves the ticket.** The first element of the survey flow is a Web Service call, `POST /survey/resolve` with `{ "ct": "<ticket>" }` and the shared secret in a header. CAP answers `{ "learnerKey": "lk-…" }`, and Qualtrics stores it as embedded data.
+3. **Qualtrics resolves the ticket.** The first element of the survey flow is a Web Service call, `POST /survey/resolve` with `{ "ct": "<ticket>" }` and the shared secret in a header. CAP answers `{ "status": "ok", "learnerKey": "lk-…" }`, and Qualtrics stores the key as embedded data. If this learner has already completed the survey, CAP answers `{ "status": "already_completed" }` with no key, and Qualtrics ends at once with "You have already completed this survey", before the consent question.
 4. **The student completes the survey.** Both consent branches lead to the same final step.
-5. **Qualtrics reports completion.** The last element before End of Survey is a second Web Service call, `POST /survey/complete` with the ticket and the secret. CAP records the completion through the existing completion record and posts 1.0 to Canvas through the existing grade client. Calling it again changes nothing.
+5. **Qualtrics reports completion.** The last element before End of Survey is a second Web Service call, `POST /survey/complete` with the ticket and the secret. CAP records the completion through the existing completion record and posts 1.0 to Canvas through the existing grade client. **The first completion for a learner wins:** it answers `{ "status": "recorded" }`; a completion from any other ticket answers `{ "status": "duplicate" }` and posts nothing; the same ticket calling again gets the same answer as before. Qualtrics saves the answer on the response as embedded data `capStatus`.
 6. **Qualtrics sends the student to `/survey/done`**, a static page: "You're done. You can close this tab and return to Canvas." It tries to close itself. The framed landing page in Canvas notices the completion and shows "Completed".
 
 ## 4. Why the learner key goes server to server, not in the address
@@ -43,13 +43,33 @@ The simpler design puts the learner key in the survey address. A student can edi
 - **The survey address** is checked when an author saves it: `https`, and a host on a configured allowlist (Chico State's Qualtrics host), so a compromised author account cannot turn `/survey/start` into a redirect to any site.
 - **CAP never learns the consent answer,** and the resolve and complete calls carry nothing but the ticket.
 
+## 5a. One counted response per student
+
+Two finished responses from one student could hold contradictory consent answers, so the design allows exactly one **counted** response per learner key and survey.
+
+| Where | Rule |
+|---|---|
+| Landing page | After completion: "Completed", no button. |
+| `/survey/start` | Refuses to issue a ticket if the learner has completed this survey. |
+| `/survey/resolve` | For a learner who has completed: `already_completed`, no learner key. Qualtrics ends before the consent question. This catches a tab left open from earlier. |
+| `/survey/complete` | First completion wins, by a conditional write, so two tabs cannot both succeed. Others get `duplicate` and post nothing. |
+| Research rule | The response that counts is the one with `capStatus = recorded`. There is exactly one per learner key. A `duplicate` response is excluded even if finished. |
+| No reset | The lifecycle test's reset never applies to a survey activity. The admin recovery action (S6) only adds a completion, never removes one. |
+
+**What remains possible, and why it is accepted:** a student who opens two tabs before finishing either can answer twice. The second response is marked `duplicate` and excluded, so the data holds no contradiction. Stopping the second tab *before* the consent question would need a claim step there, which would lock out a student who closed the tab just after it and never completed.
+
+**Canvas's attempt limit is not enough on its own.** "Allowed attempts" counts submissions, not launches, so a second launch probably still reaches CAP, and it cannot see a second tab or an open Qualtrics tab. If Canvas offers it for external-tool assignments, set it to 1 as an extra layer (§8.7).
+
+**Changing one's mind is not a retake.** A student who wants to withdraw consent does so through the researchers, who update the list before the end-of-term job. The consent text should say how (§8.8).
+
 ## 6. Failure cases
 
 | Case | What happens | Remedy |
 |---|---|---|
 | The complete call fails (CAP down, wrong secret) | Qualtrics does not retry. The student has finished, but the landing page does not say Completed and no grade is posted. | An admin "mark complete" action fed by the list of finished learner keys from the Qualtrics export (§7, S6). `/survey/done` must **not** mark completion: anyone holding a ticket could call it without finishing. |
 | The resolve call fails | The response has no learner key. | Survey flow branches: if `learnerKey` is empty, show "We couldn't connect your survey to CAP; please close this tab and start again from Canvas" and end without recording. |
-| The student starts twice | Qualtrics may hold two responses for one learner key. | Arash decides which counts (for example the latest finished response). Open question, §8. |
+| The student tries again after completing | The landing page shows no button; `/survey/start` refuses; an old open tab ends at `already_completed`. | None needed (§5a). |
+| The student has two tabs open and finishes both | The first completion is `recorded`, the second `duplicate`. | The research rule counts only `recorded` (§5a). |
 | The student closes the tab halfway | Qualtrics keeps the partial response; CAP shows Not started. | The student starts again from Canvas. Whether Qualtrics resumes the partial response depends on its settings. |
 
 ## 7. What CAP builds
@@ -59,11 +79,13 @@ See the work package for tasks and tests. In short: a **Completed** state on the
 ## 8. Open questions
 
 1. **A7 is on the critical path.** Today one setting (`LTI_DEFAULT_ACTIVITY_ID`) picks the activity for every launch, so a course cannot hold a survey assignment and an activity assignment at once. A7 must be built and tested before week 1.
-2. **Which response counts** if a learner key has more than one (Arash).
+2. ~~Which response counts if a learner key has more than one.~~ **Answered (§5a):** the one with `capStatus = recorded`. Arash should confirm the rule fits the analysis.
 3. **Ticket lifetime:** 30 days is a guess. It must outlast a student who opens the survey and finishes days later, but nothing needs it after the term.
 4. **Who builds the Qualtrics side** (embedded data, the two Web Service elements, the branches, the redirect, Anonymize responses). Probably Arash, from CAP's setup guide.
 5. **Which role may "mark complete":** instructor (it changes a grade) or researcher (the list comes from the Qualtrics export).
 6. **David** reviews the two server-to-server endpoints, the ticket table and the keep-only job.
+7. **Canvas attempt limit (Mir):** does Canvas offer "allowed attempts" for an external-tool assignment, and does a limit of 1 block a second launch or only a second submission? Worth setting either way; not relied on (§5a).
+8. **Withdrawal (Arash):** the consent text says how a student withdraws consent later, through the researchers, not by retaking the survey.
 
 ## 9. Alternatives considered
 
