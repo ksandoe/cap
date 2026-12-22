@@ -1,0 +1,80 @@
+# Work package 7: the consent survey launch
+
+**Status:** draft for Kent, 2026-12-21. Written by Claude as the architect. Who builds which task is Kent's call.
+**Design:** `docs/decisions/2026-12-survey-launch.md`. Read it first: it says what was decided and why, and this page says what to build and how to know it works.
+**Deadline:** week 1 of the Spring 2027 term, when students take the survey. S8 is needed only by the end of the term.
+
+## Order
+
+S0 (A7) and S1 come first and help every activity, not only the survey. S2 to S5 are the survey itself. S6 and S7 are needed before week 1; S8 before grades are final.
+
+| Task | What | Depends on |
+|---|---|---|
+| S0 | **A7: choose the activity by the launch's resource link** (WP6; design in PR 96) | A1 (deployed) |
+| S1 | **Completed state on the landing page** | B3 (deployed) |
+| S2 | Survey activity kind and its survey address | |
+| S3 | Survey tickets and `/survey/start` | S2 |
+| S4 | `/survey/resolve` and `/survey/complete` | S3 |
+| S5 | `/survey/done` page and the landing page's survey wording | S1, S3 |
+| S6 | Admin "mark complete" recovery action | S4 |
+| S7 | Qualtrics setup guide, and one end-to-end test with a real test survey | S4, S5 |
+| S8 | End-of-term "keep only consenting learners" job | independent |
+
+## S1. Completed state on the landing page
+
+Today `GET /session/status` returns `not_started`, `in_progress`, `saved` or `ended`, and the landing page shows `ended` as a warning. Add `completed`, read from the completion record for this learner and activity, so the page says "Completed" (and the grade state when there is one) instead.
+
+**Done when:** a finished activity, a finished lifecycle test and a finished survey all show Completed in the frame, including after a relaunch from Canvas days later. Tests cover each status.
+
+## S2. Survey activity kind
+
+An activity (module) can be of kind `survey`, with a `surveyAddress`. Authors set it in the admin app. On save, the address must be `https` and its host must be on `SURVEY_HOST_ALLOWLIST` (a setting holding Chico State's Qualtrics host); otherwise refuse. A survey activity has no conversation, check-in or simulator, and the student app routes it to the survey hand-off, not `/wizard` (the same way `LaunchPage.tsx` routes the lifecycle test today).
+
+**Done when:** an author can create a survey activity with an allowed address, a disallowed host or `http` address is refused with a clear message, and new recipe fields are in both `publishDraft` and `draftFromRecipe` (they whitelist fields).
+
+## S3. Survey tickets and `/survey/start`
+
+New table `cap-survey-tickets`: partition key `ticketHash` (string), time to live on `ttl`. A row holds the learner key, activity ID, session ID, created time and `ttl` (30 days to start with). `/survey/start` requires the student's session token, refuses any activity that is not a survey, checks the saved address against `SURVEY_HOST_ALLOWLIST` again, issues a ticket (32 random bytes, base64url), stores its SHA-256 hash, and redirects to `<surveyAddress>?ct=<ticket>`. It uses the same token hand-off as the existing activity button.
+
+**Done when:** each press gives a new ticket; only the hash is stored; a non-survey session is refused; the redirect host is always the saved address's host; nothing logs the ticket or learner key.
+
+## S4. `/survey/resolve` and `/survey/complete`
+
+Both are `POST`, JSON `{ "ct": "<ticket>" }`, and require the header `X-CAP-Survey-Secret` to equal `SURVEY_SERVICE_SECRET` (constant-time compare; the secret lives in `cap/prod/app`, so add its name to the Secrets Manager loader's allowlist in `config/secretsManager.ts`; with no secret set, both answer 503). Both are rate-limited and log only a reference (a hash prefix) and a reason.
+
+- **resolve** returns `{ "learnerKey": "lk-…" }` for a live ticket, otherwise 404 with no detail.
+- **complete** marks the activity complete for the ticket's learner and posts 1.0 through the existing completion record and grade client, returning `{ "status": "recorded" }`. It must work **from the completion record, not the session**: the student may finish days after the session has expired. Calling it again for the same ticket returns the same answer and posts nothing new. The request body is never stored and may hold nothing but the ticket; anything else is ignored.
+
+**Done when:** tests cover wrong secret (401), missing secret setting (503), unknown or expired ticket (404), repeat completion (no second post), completion after the session has expired, no ticket or learner key in any log line, and the grade post going to the same place a finished activity's would. Break each check on purpose and see a test fail.
+
+## S5. `/survey/done` and survey wording
+
+A static student page: "You're done. You can close this tab and return to Canvas." It tries `window.close()`. It reads nothing and records nothing. On the landing page, a survey activity's button says "Start the survey" and the status says "Not started" or "Completed".
+
+## S6. Admin "mark complete"
+
+For the case where Qualtrics' complete call failed. An admin page takes a pasted list of learner keys (from the Qualtrics export of finished responses), shows how many match a survey activity's completion records, and on confirmation marks those complete and posts 1.0. It never stores the list. The role that may use it is an open question in the decision note (§8.5).
+
+## S7. Qualtrics setup guide and end-to-end test
+
+Write `docs/qualtrics-survey-setup.md` for whoever builds the survey (probably Arash):
+1. Survey flow, first element: embedded data `ct` (from the address) and `learnerKey` (empty).
+2. Then a Web Service element: `POST https://coach.opennote.org/survey/resolve`, JSON body `{"ct": "${e://Field/ct}"}`, header `X-CAP-Survey-Secret`, response field `learnerKey` saved to embedded data `learnerKey`.
+3. A branch: if `learnerKey` is empty, show the "start again from Canvas" message and end without recording.
+4. The consent form and the survey; both consent branches rejoin.
+5. A Web Service element: `POST https://coach.opennote.org/survey/complete`, same body and header.
+6. End of Survey: redirect to `https://coach.opennote.org/survey/done`.
+7. Survey options: **Anonymize responses** on.
+
+Then one end-to-end run on the dev Canvas with a test survey (synthetic answers only): launch, start, consent, complete, Completed in the frame, 1.0 in the dev gradebook, and the learner key in the Qualtrics response matching CAP's (check by the reference, not by pasting keys into chat or files).
+
+## S8. End-of-term "keep only consenting learners" job
+
+A script, run once by a researcher after grades are submitted. Input: a file of consenting learner keys exported from Qualtrics. It lists what CAP holds per learner key (sessions, saved state, simulator state, completion records, evaluations), shows counts of what would be kept and deleted, asks for confirmation, deletes everything for learner keys not on the list, and prints counts only. It never stores the list and refuses to write its output inside a git repository (like `scripts/export-evaluations.ts`). David reviews it before it is run on real data.
+
+## Deploy steps (when S2 to S5 are merged)
+
+1. Create the DynamoDB table `cap-survey-tickets` (partition key `ticketHash`, string; on demand; time to live on `ttl`).
+2. Add `SURVEY_SERVICE_SECRET` (a random value, generated in your own terminal) to `cap/prod/app`, and set `SURVEY_HOST_ALLOWLIST` on both functions (the admin app checks the address on save; the student function checks it again before redirecting), in the console.
+3. Deploy the student and admin functions.
+4. Give the secret to the person building the Qualtrics side by a private route, never in chat or a file in the repository.

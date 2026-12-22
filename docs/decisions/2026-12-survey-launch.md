@@ -1,0 +1,76 @@
+# Decision (proposed): the consent survey launches from Canvas through CAP, and Qualtrics reports completion server to server
+
+**Date:** 2026-12-21. Written by Claude for Kent. **Status: proposed.** The decisions in §2 are Kent's (2026-12-20/21); the flow in §3 is the design Kent asked to have written up on 2026-12-21. Not yet reviewed by David or Arash.
+**Builds on:** `docs/decisions/2026-11-launch-and-grade-return.md` (landing page, completion record, grade return), `docs/decisions/2026-12-launch-verification.md` (A1, A2), the A7 design note (activity chosen by resource link; PR 96, open).
+**Work package:** `docs/work-packages/wp7-survey-launch.md`.
+
+## 1. What it is for
+
+In week 1 of the term, students complete a Qualtrics survey that begins with the research informed-consent form. Whether a student consents decides, at the end of the term, whether their CAP transcripts may be used for research. The first CAP activity is in week 6 or 7.
+
+Students should meet the survey the same way they meet a CAP activity: a Canvas assignment opens a framed page, a button opens the survey in a new tab, and the framed page shows when it is done. The assignment is graded for **completion only**.
+
+## 2. Decided (Kent, 2026-12-20/21)
+
+1. **Qualtrics receives the learner key**, the same opaque key CAP already uses (an HMAC of the launch's `iss` and `sub`). Not the raw `sub`, and no separate research ID.
+2. **CAP keeps no consent table and never receives the consent answer.** Qualtrics holds consent. Only David and Arash have access to the responses.
+3. **The grade is for completion, never for consent.** Declining earns the same grade as consenting.
+4. **CAP keeps every student's transcripts during the term.** Instructors on the team have no access to research data until grades are submitted.
+5. **After grades are submitted, a one-time job run by a researcher keeps only consenting students' data.** It takes the list of consenting learner keys exported from Qualtrics, deletes everything CAP holds for anyone not on the list, reports counts, and does not store the list.
+6. **Completion reaches CAP through a Qualtrics Web Service step,** server to server, with a shared secret. Chico State's Qualtrics account allows Web Service steps (Kent checked). The step reports that the survey was completed and nothing else.
+
+## 3. The flow
+
+1. **Canvas to the framed landing page.** The assignment launches CAP. CAP verifies the launch (A1), finds the activity from the resource link (A7), and shows the existing landing page in the Canvas frame. For a survey the button reads "Start the survey" and the status reads "Not started" or "Completed".
+2. **The button opens a new tab** at CAP's `/survey/start`. CAP issues a random, single-purpose **survey ticket** for this learner and activity, stores a hash of it, and redirects the tab to the activity's Qualtrics survey with only the ticket in the address: `<survey address>?ct=<ticket>`.
+3. **Qualtrics resolves the ticket.** The first element of the survey flow is a Web Service call, `POST /survey/resolve` with `{ "ct": "<ticket>" }` and the shared secret in a header. CAP answers `{ "learnerKey": "lk-…" }`, and Qualtrics stores it as embedded data.
+4. **The student completes the survey.** Both consent branches lead to the same final step.
+5. **Qualtrics reports completion.** The last element before End of Survey is a second Web Service call, `POST /survey/complete` with the ticket and the secret. CAP records the completion through the existing completion record and posts 1.0 to Canvas through the existing grade client. Calling it again changes nothing.
+6. **Qualtrics sends the student to `/survey/done`**, a static page: "You're done. You can close this tab and return to Canvas." It tries to close itself. The framed landing page in Canvas notices the completion and shows "Completed".
+
+## 4. Why the learner key goes server to server, not in the address
+
+The simpler design puts the learner key in the survey address. A student can edit an address, and Qualtrics would then record their consent answer under **someone else's** key, so the end-of-term job (§2.5) would keep or delete the wrong person's transcripts. With a ticket, the learner key never passes through the browser, the ticket cannot be guessed, and editing the address only produces a ticket CAP refuses. The cost is one extra Web Service element in the Qualtrics flow.
+
+## 5. Security and privacy
+
+- **Shared secret.** `SURVEY_SERVICE_SECRET` in `cap/prod/app`, sent by Qualtrics in a header, compared in constant time. Anyone who can edit the survey in Qualtrics can see it, so survey edit rights should stay with the research team. Rotating it means changing both places at once.
+- **Tickets.** 32 random bytes, stored only as a hash with the learner key, activity ID and session, with a time-to-live (about 30 days, §8). The student sees the ticket in the address and Qualtrics stores it, but resolve and complete also need the secret, so a ticket alone is worth nothing. Opening the landing page again issues a fresh ticket.
+- **The hand-off to the new tab** uses the same session token in the address as the existing activity (row 3 of the pre-launch list, A3). When A3 replaces it, the survey button changes with it.
+- **What Qualtrics holds:** the learner key, the ticket (as embedded data) and the responses, including consent. No name, email or Canvas identifier from CAP. The survey should have **Anonymize responses** on, so Qualtrics does not record IP address or location.
+- **Logs** carry a short reference (a hash prefix), never the ticket or the learner key, the same as grade-retry logs.
+- **Rate limits** on all three survey endpoints.
+- **The survey address** is checked when an author saves it: `https`, and a host on a configured allowlist (Chico State's Qualtrics host), so a compromised author account cannot turn `/survey/start` into a redirect to any site.
+- **CAP never learns the consent answer,** and the resolve and complete calls carry nothing but the ticket.
+
+## 6. Failure cases
+
+| Case | What happens | Remedy |
+|---|---|---|
+| The complete call fails (CAP down, wrong secret) | Qualtrics does not retry. The student has finished, but the landing page does not say Completed and no grade is posted. | An admin "mark complete" action fed by the list of finished learner keys from the Qualtrics export (§7, S6). `/survey/done` must **not** mark completion: anyone holding a ticket could call it without finishing. |
+| The resolve call fails | The response has no learner key. | Survey flow branches: if `learnerKey` is empty, show "We couldn't connect your survey to CAP; please close this tab and start again from Canvas" and end without recording. |
+| The student starts twice | Qualtrics may hold two responses for one learner key. | Arash decides which counts (for example the latest finished response). Open question, §8. |
+| The student closes the tab halfway | Qualtrics keeps the partial response; CAP shows Not started. | The student starts again from Canvas. Whether Qualtrics resumes the partial response depends on its settings. |
+
+## 7. What CAP builds
+
+See the work package for tasks and tests. In short: a **Completed** state on the landing page (needed by every activity), a `survey` activity kind holding its survey address, the ticket table `cap-survey-tickets`, the endpoints `/survey/start`, `/survey/resolve`, `/survey/complete` and the `/survey/done` page, an admin "mark complete" recovery action, and a setup guide for the Qualtrics side. The end-of-term keep-only job (§2.5) is separate and is needed by the end of the term, not week 1.
+
+## 8. Open questions
+
+1. **A7 is on the critical path.** Today one setting (`LTI_DEFAULT_ACTIVITY_ID`) picks the activity for every launch, so a course cannot hold a survey assignment and an activity assignment at once. A7 must be built and tested before week 1.
+2. **Which response counts** if a learner key has more than one (Arash).
+3. **Ticket lifetime:** 30 days is a guess. It must outlast a student who opens the survey and finishes days later, but nothing needs it after the term.
+4. **Who builds the Qualtrics side** (embedded data, the two Web Service elements, the branches, the redirect, Anonymize responses). Probably Arash, from CAP's setup guide.
+5. **Which role may "mark complete":** instructor (it changes a grade) or researcher (the list comes from the Qualtrics export).
+6. **David** reviews the two server-to-server endpoints, the ticket table and the keep-only job.
+
+## 9. Alternatives considered
+
+| Alternative | Why not |
+|---|---|
+| **Learner key in the survey address** | A student could edit it and attach their consent to another student's key (§4). |
+| **Completion via the end-of-survey redirect** | The browser carries it, so it can be faked without finishing the survey. |
+| **CAP polls the Qualtrics API for finished responses** | CAP would hold a Qualtrics API token able to read every response, including consent, which §2.2 rules out. |
+| **A consent table in CAP** (store only consenting students' data from the start) | Kent decided against (2026-12-21): Qualtrics keeps consent, and the research team alone has access. |
+| **A separate survey-launcher application** (the 2026-11-20 idea, when the survey needed students' email addresses) | No longer needed: the survey takes no email or name, so CAP's own verified launch and landing page do the job. |
