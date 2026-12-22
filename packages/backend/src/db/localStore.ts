@@ -926,6 +926,79 @@ export const localLtiNonceDb = {
   },
 };
 
+// ── bindingDb ────────────────────────────────────────────────────────────────
+// Which activity each Canvas placement opens (A7). Keyed platformKey+linkKey. Lock rows
+// ("#activity|<context>|<activity>") mirror the DynamoDB version: one assignment per activity
+// in a course.
+
+const bindingLockKey = (linkKey: string, activityId: string) =>
+  `#activity|${linkKey.split('|')[0]}|${encodeURIComponent(activityId)}`;
+
+export const localBindingDb = {
+  async get(platformKey: string, linkKey: string) {
+    return table('cap-activity-bindings')
+      .find(r => r.platformKey === platformKey && r.linkKey === linkKey) ?? null;
+  },
+  async noteSeen(platformKey: string, linkKey: string,
+                 titles: { contextTitle?: string; resourceLinkTitle?: string }, now: string) {
+    const t = table('cap-activity-bindings');
+    let row = t.find(r => r.platformKey === platformKey && r.linkKey === linkKey);
+    if (!row) { row = { platformKey, linkKey, firstSeenAt: now }; t.push(row); }
+    row.lastSeenAt = now;
+    if (titles.contextTitle !== undefined)      row.contextTitle = titles.contextTitle;
+    if (titles.resourceLinkTitle !== undefined) row.resourceLinkTitle = titles.resourceLinkTitle;
+    save();
+  },
+  async bind(platformKey: string, linkKey: string, activityId: string, by: string, now: string,
+             opts: { mustExist: boolean; onlyIfUnbound: boolean; titles?: { contextTitle?: string; resourceLinkTitle?: string } }) {
+    const t = table('cap-activity-bindings');
+    let row = t.find(r => r.platformKey === platformKey && r.linkKey === linkKey);
+    if (!row && opts.mustExist) return 'not_found';
+    if (row?.activityId && opts.onlyIfUnbound) return 'already_bound';
+    const old = row?.activityId;
+    if (old === activityId) return 'ok';
+    const lk = bindingLockKey(linkKey, activityId);
+    const lock = t.find(r => r.platformKey === platformKey && r.linkKey === lk);
+    if (lock && lock.holder !== linkKey) return 'taken';
+    if (!row) {
+      row = { platformKey, linkKey, firstSeenAt: now, lastSeenAt: now,
+              ...(opts.titles?.contextTitle ? { contextTitle: opts.titles.contextTitle } : {}),
+              ...(opts.titles?.resourceLinkTitle ? { resourceLinkTitle: opts.titles.resourceLinkTitle } : {}) };
+      t.push(row);
+    }
+    Object.assign(row, { activityId, boundAt: now, boundBy: by });
+    if (!lock) t.push({ platformKey, linkKey: lk, holder: linkKey });
+    if (old) {
+      const i = t.findIndex(r => r.platformKey === platformKey && r.linkKey === bindingLockKey(linkKey, old) && r.holder === linkKey);
+      if (i >= 0) t.splice(i, 1);
+    }
+    save();
+    return 'ok';
+  },
+  async unbind(platformKey: string, linkKey: string, by: string, now: string) {
+    const t = table('cap-activity-bindings');
+    const row = t.find(r => r.platformKey === platformKey && r.linkKey === linkKey);
+    if (!row) return false;
+    if (row.activityId) {
+      const i = t.findIndex(r => r.platformKey === platformKey && r.linkKey === bindingLockKey(linkKey, row.activityId)
+                                 && r.holder === linkKey);
+      if (i >= 0) t.splice(i, 1);
+    }
+    delete row.activityId;
+    Object.assign(row, { boundAt: now, boundBy: by });
+    save();
+    return true;
+  },
+  async list() {
+    return table('cap-activity-bindings').filter(r => !String(r.linkKey).startsWith('#')).map(r => ({ ...r }));
+  },
+  async listForContext(platformKey: string, ctx: string) {
+    return table('cap-activity-bindings')
+      .filter(r => r.platformKey === platformKey && String(r.linkKey).startsWith(`${ctx}|`))
+      .map(r => ({ ...r }));
+  },
+};
+
 // ── completionDb ─────────────────────────────────────────────────────────────
 // Durable per-learner-per-activity records (B3). Keyed learnerKey+activityId,
 // same as the DynamoDB table's PK/SK.

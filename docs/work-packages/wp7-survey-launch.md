@@ -10,7 +10,7 @@ S0 (A7) and S1 come first and help every activity, not only the survey. S2 to S5
 
 | Task | What | Depends on |
 |---|---|---|
-| S0 | **A7: choose the activity by the launch's resource link** (WP6; design in PR 96) | A1 (deployed) |
+| S0 | **A7: choose the activity by the launch's resource link** (WP6; design in PR 96). Built 2026-12-22, `docs/decisions/2026-12-activity-binding.md` | A1 (deployed) |
 | S1 | **Completed state on the landing page** | B3 (deployed) |
 | S2 | Survey activity kind and its survey address | |
 | S3 | Survey tickets and `/survey/start` | S2 |

@@ -26,7 +26,7 @@ The launch step decoded Canvas's token without checking it, and the login step s
 | `TOKEN_EXPIRED` | Expired, more than ten minutes old, or a clock problem | Relaunch from Canvas |
 | `STATE_INVALID`, `NONCE_MISMATCH`, `REPLAY` | Not a fresh launch from a login CAP started, or already used | Relaunch from Canvas; repeated cases deserve a look |
 | `MESSAGE_TYPE`, `VERSION`, `TOKEN_INVALID`, `NO_SUBJECT`, `BAD_REQUEST` | Not a normal LTI 1.3 resource-link launch | Check the placement in Canvas |
-| `NO_ACTIVITY` | Verified, but no activity is configured for it | `LTI_DEFAULT_ACTIVITY_ID` (or A7) |
+| `NO_ACTIVITY` | Verified, but no activity is configured for it. **No longer used** since A7: an unmapped assignment shows the setup page | `docs/decisions/2026-12-activity-binding.md` |
 
 7. **Learner keys do not change.** The key is still computed from the same `iss` and `sub`, now verified (tested).
 

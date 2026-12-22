@@ -31,6 +31,7 @@ export const SECTIONS: Section[] = [
     role: 'instructor',
     blurb: 'Monitor module activity, review session transcripts and evaluations, manage retries.',
     links: [
+      { label: 'Canvas assignments', to: '/instructor/assignments' },
       { label: 'Passing thresholds', to: '/instructor/thresholds' },
       { label: 'Evaluation records', to: '/instructor/evaluations' },
       { label: 'Modules',            to: '/instructor/modules',    soon: true },

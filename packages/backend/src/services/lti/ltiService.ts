@@ -17,6 +17,8 @@ import { logger }            from '../eventLogger';
 import { EVENTS }            from '@cap/shared';
 import { randomBytes }       from 'crypto';
 import { issueLoginState, verifyLaunch, LaunchRefused } from './launchVerification';
+import { resolveActivity } from './activityBinding';
+import { issueSetupTicket, renderPicker } from './setupPage';
 
 // LTI claim names (IMS spec URIs) used by the launch handlers below.
 const CUSTOM_CLAIM             = 'https://purl.imsglobal.org/spec/lti/claim/custom';
@@ -156,22 +158,6 @@ export async function handleOidcLogin(req: Request, res: Response): Promise<void
 }
 
 /**
- * Which activity a launch opens, in order of precedence:
- *   1. the activity_id custom parameter the platform sent (module_id is the
- *      pre-decision name, accepted so existing placements keep working);
- *   2. the server's LTI_DEFAULT_ACTIVITY_ID setting.
- * (2) lets one Canvas key open one activity with no custom field configured in
- * Canvas. It is a fallback only: a custom parameter, when present, always wins,
- * so one key can still serve several activities later.
- */
-export function resolveActivityId(custom: Record<string, unknown>): string | undefined {
-  const fromLaunch = custom.activity_id ?? custom.module_id;
-  if (typeof fromLaunch === 'string' && fromLaunch.trim()) return fromLaunch.trim();
-  const fallback = process.env.LTI_DEFAULT_ACTIVITY_ID?.trim();
-  return fallback || undefined;
-}
-
-/**
  * Where a verified launch sends the browser. The landing page (/landing) decides for
  * itself: loaded inside a frame (a Canvas assignment) it shows the activity and a
  * button that opens it in a new tab; loaded as a whole window (the course navigation
@@ -197,14 +183,16 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
       logger.info(EVENTS.LTI_LAUNCH_CLAIMS, launchClaimsSummary(claims));
     } catch { /* ignore */ }
 
-    // Phase 1 launch data (docs/decisions/2026-10-canvas-lti-atec.md):
-    // learner = iss + sub, activity = LIFT-owned custom parameter.
+    // Phase 1 launch data (docs/decisions/2026-10-canvas-lti-atec.md): learner = iss + sub.
+    // The activity comes from the placement's binding (A7, activityBinding.ts).
     // No name/email/roster claims are read.
-    const custom   = claims[CUSTOM_CLAIM] ?? {};
-    const moduleId = resolveActivityId(custom);
+    const custom = claims[CUSTOM_CLAIM] ?? {};
+    const { moduleId, source, linkRef, platformKey, linkKey, titles } = await resolveActivity(claims, custom);
     if (!moduleId) {
-      logger.warn(EVENTS.LTI_LAUNCH_FAILED, { reason: 'NO_ACTIVITY', ref });
-      res.status(400).send(failurePage(ref));
+      // Not mapped yet (for example a new term's course copy): offer the activity picker.
+      logger.info(EVENTS.LTI_LINK_SETUP_SHOWN, { linkRef });
+      const t = { platformKey, linkKey, titles };
+      res.send(await renderPicker(await issueSetupTicket(t), t));
       return;
     }
 
@@ -219,7 +207,7 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
       moduleId,
     };
 
-    logger.info(EVENTS.LTI_LAUNCH_VALIDATED, { moduleId: ltiContext.moduleId });
+    logger.info(EVENTS.LTI_LAUNCH_VALIDATED, { moduleId: ltiContext.moduleId, activitySource: source, linkRef });
 
     const { sessionToken, redirectPhase } = await createSession(ltiContext);
 

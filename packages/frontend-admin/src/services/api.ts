@@ -87,6 +87,11 @@ export const adminApi = {
       get:  (moduleId: string)        => request<any>('GET',  `/admin/module-config/${moduleId}`),
       save: (config: any)             => request<any>('POST', '/admin/module-config', config),
     },
+    bindings: {
+      list:   ()                      => request<{ bindings: any[]; activities: { moduleId: string; moduleTitle: string }[] }>('GET', '/admin/bindings'),
+      bind:   (b: { platformKey: string; linkKey: string; activityId: string; confirm?: boolean }) => request<any>('POST', '/admin/bindings', b),
+      unbind: (b: { platformKey: string; linkKey: string }) => request<any>('POST', '/admin/bindings/unbind', b),
+    },
     sapPool: {
       status:  ()                     => request<any>('GET',  '/admin/sap-pool/status'),
       import:  (accounts: any[])      => request<any>('POST', '/admin/sap-pool/import', { accounts }),

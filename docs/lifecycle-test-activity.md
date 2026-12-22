@@ -50,11 +50,8 @@ An axios error thrown without wrapping still works: its status and body are read
 1. **Devin** seeds the module once: `SEED_ONLY_MODULE=lifecycle-test` with the usual seed command (see `infra/aws-setup.md`), then redeploys. A full seed never adds it, so the admin app shows no stray module.
 2. In the Lambda console, Configuration, Environment variables, **Edit** (never the `--environment` command, which replaces every variable):
    - add `TEST_ACTIVITY` = `on`
-   - set `LTI_DEFAULT_ACTIVITY_ID` = `lifecycle-test` (**write down the old value first**: it is probably `sim-sales-process`)
-3. Click the assignment in Canvas.
-4. **Switch back when done:** restore `LTI_DEFAULT_ACTIVITY_ID`, and set `TEST_ACTIVITY` to `off` or delete it. Environment changes apply to the next request; no redeploy.
-
-While `LTI_DEFAULT_ACTIVITY_ID` points at the test module, **every** launch from that Canvas key is the test activity, so do this when no real student is using it.
+3. Use a Canvas assignment of its own for the test (A7, `docs/decisions/2026-12-activity-binding.md`). The first time you open it, choose the lifecycle test activity on the setup page; later launches open it directly. Other assignments keep their own activities.
+4. **Switch off when done:** set `TEST_ACTIVITY` to `off` or delete it. Environment changes apply to the next request; no redeploy. While off, the test assignment's launch fails with `TEST_ACTIVITY_DISABLED`.
 
 ## Locally
 Set `TEST_ACTIVITY=on` in `packages/backend/.env`, start the dev server, and open the developer launchpad's `/dev/launch?moduleId=lifecycle-test&persona=<name>` (add `&landing=1` for the framed landing page). The module also appears in the launchpad's list while the switch is on.
