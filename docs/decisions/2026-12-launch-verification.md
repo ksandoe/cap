@@ -1,6 +1,6 @@
 # Verifying Canvas launches (work package 6, A1 and A2)
 
-**Date:** 2026-12-21. Written by Claude for Kent. **Status:** built in the pull request that adds this note; **not deployed**. Kent asked for A1 to go ahead on 2026-12-21. The work package asked for David's view on the state and nonce approach (A2) before building; it is built so it can be reviewed as working code, and **David's review is requested in the pull request** before deploy.
+**Date:** 2026-12-21. Written by Claude for Kent. **Status:** built in PR 109; **deployed 2026-12-21** as student function version 16, and a real launch from the Canvas dev assignment passed verification and reached the landing page. Kent asked for A1 to go ahead on 2026-12-21. The work package asked for David's view on the state and nonce approach (A2) before building; it is built so it can be reviewed as working code, and **David's review was requested in the pull request**. It was deployed before that review; only test users use the dev course, and David's view is still wanted before real students.
 
 ## 1. What was wrong
 
