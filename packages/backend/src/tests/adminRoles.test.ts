@@ -45,6 +45,9 @@ const MATRIX: Record<string, Role[]> = {
   'POST /admin/sessions/:id/review':           ['instructor'],
   'GET /admin/module-config/:id':              ['instructor'],
   'POST /admin/module-config':                 ['instructor'],
+  'GET /admin/bindings':                       ['instructor'],
+  'POST /admin/bindings':                      ['instructor'],
+  'POST /admin/bindings/unbind':               ['instructor'],
   // de-identified evaluations
   'GET /admin/evaluations':                    ['instructor', 'researcher'],
   'GET /admin/evaluations/:id':                ['instructor', 'researcher'],

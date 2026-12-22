@@ -48,6 +48,7 @@ import * as authoring   from '../services/admin/authoringService';
 import * as platform    from '../services/admin/platformService';
 import { handleAuthConfig, handleCognitoSignIn, handleDevSignIn, handleMe } from '../services/admin/authService';
 import * as accounts from '../services/admin/accountService';
+import * as bindings from '../services/admin/bindingService';
 
 export const adminRouter = asyncRouter();
 
@@ -100,6 +101,11 @@ adminRouter.post(  '/authoring/generate',          requireRole(['author']), auth
 // Module config (passing thresholds): instructors
 adminRouter.get( '/module-config/:id',           requireRole(['instructor']), adminSvc.getModuleConfig);
 adminRouter.post('/module-config',               requireRole(['instructor']), adminSvc.saveModuleConfig);
+
+// Which activity each Canvas placement opens (A7)
+adminRouter.get( '/bindings',                    requireRole(['instructor']), bindings.listBindingsHandler);
+adminRouter.post('/bindings',                    requireRole(['instructor']), bindings.bindHandler);
+adminRouter.post('/bindings/unbind',             requireRole(['instructor']), bindings.unbindHandler);
 // Platform settings — master rubric override.
 adminRouter.get(   '/platform',                  requireRole(['admin']), platform.getPlatform);
 adminRouter.put(   '/platform/rubric',           requireRole(['admin']), platform.saveRubric);

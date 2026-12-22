@@ -926,6 +926,44 @@ export const localLtiNonceDb = {
   },
 };
 
+// ── bindingDb ────────────────────────────────────────────────────────────────
+// Which activity each Canvas placement opens (A7). Keyed platformKey+linkKey.
+
+export const localBindingDb = {
+  async get(platformKey: string, linkKey: string) {
+    return table('cap-activity-bindings')
+      .find(r => r.platformKey === platformKey && r.linkKey === linkKey) ?? null;
+  },
+  async noteSeen(platformKey: string, linkKey: string,
+                 titles: { contextTitle?: string; resourceLinkTitle?: string }, now: string) {
+    const t = table('cap-activity-bindings');
+    let row = t.find(r => r.platformKey === platformKey && r.linkKey === linkKey);
+    if (!row) { row = { platformKey, linkKey, firstSeenAt: now }; t.push(row); }
+    row.lastSeenAt = now;
+    if (titles.contextTitle !== undefined)      row.contextTitle = titles.contextTitle;
+    if (titles.resourceLinkTitle !== undefined) row.resourceLinkTitle = titles.resourceLinkTitle;
+    save();
+  },
+  async bind(platformKey: string, linkKey: string, activityId: string, by: string, now: string) {
+    const row = table('cap-activity-bindings').find(r => r.platformKey === platformKey && r.linkKey === linkKey);
+    if (!row) return false;
+    Object.assign(row, { activityId, boundAt: now, boundBy: by });
+    save();
+    return true;
+  },
+  async unbind(platformKey: string, linkKey: string, by: string, now: string) {
+    const row = table('cap-activity-bindings').find(r => r.platformKey === platformKey && r.linkKey === linkKey);
+    if (!row) return false;
+    delete row.activityId;
+    Object.assign(row, { boundAt: now, boundBy: by });
+    save();
+    return true;
+  },
+  async list() {
+    return table('cap-activity-bindings').map(r => ({ ...r }));
+  },
+};
+
 // ── completionDb ─────────────────────────────────────────────────────────────
 // Durable per-learner-per-activity records (B3). Keyed learnerKey+activityId,
 // same as the DynamoDB table's PK/SK.

@@ -188,27 +188,6 @@ async function withDefaultActivity(value: string | undefined, body: () => Promis
   }
 }
 
-describe('resolveActivityId', () => {
-  it('prefers the launch parameter over the server default', async () => {
-    const { resolveActivityId } = await import('../services/lti/ltiService');
-    await withDefaultActivity('default-activity', async () => {
-      expect(resolveActivityId({ activity_id: 'from-launch' })).toBe('from-launch');
-      expect(resolveActivityId({ module_id: 'legacy-name' })).toBe('legacy-name');
-    });
-  });
-
-  it('falls back to the server default, and to nothing when neither is set', async () => {
-    const { resolveActivityId } = await import('../services/lti/ltiService');
-    await withDefaultActivity('default-activity', async () => {
-      expect(resolveActivityId({})).toBe('default-activity');
-      expect(resolveActivityId({ activity_id: '   ' })).toBe('default-activity');
-    });
-    await withDefaultActivity(undefined, async () => {
-      expect(resolveActivityId({})).toBeUndefined();
-    });
-  });
-});
-
 describe('POST /lti/launch', () => {
   it('opens the default activity when Canvas sends no custom parameter', async () => {
     await withDefaultActivity('sim-sales-process', async () => {
@@ -222,7 +201,7 @@ describe('POST /lti/launch', () => {
 
   it('fails when there is neither a custom parameter nor a default', async () => {
     await withDefaultActivity(undefined, async () => {
-      expect((await launch()).status).toBe(400);
+      expect((await launch()).status).toBe(409);
     });
   });
 
