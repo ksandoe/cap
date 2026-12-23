@@ -51,7 +51,11 @@ export async function saveModuleConfig(req: Request, res: Response): Promise<voi
   if (!moduleId) { res.status(400).json({ error: 'moduleId required' }); return; }
   const clamp = (v: any, dflt: number) =>
     typeof v === 'number' && v >= 0 && v <= 100 ? Math.round(v) : dflt;
+  // Merge into the stored config: a module's kind, simulator assignment or survey address
+  // must survive a thresholds save (a whole-record write used to erase them).
+  const existing = await moduleConfigDb.getConfig(moduleId);
   const cfg = {
+    ...existing,
     moduleId,
     overallMin:     clamp(overallMin,     DEFAULT_THRESHOLDS.overallMin),
     dimensionFloor: clamp(dimensionFloor, DEFAULT_THRESHOLDS.dimensionFloor),

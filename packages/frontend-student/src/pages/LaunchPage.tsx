@@ -17,7 +17,7 @@
 import { useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSessionStore } from '../store/sessionStore';
-import { decodeSessionToken } from '../services/api';
+import { api, decodeSessionToken } from '../services/api';
 import { TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 
 export function LaunchPage() {
@@ -50,7 +50,12 @@ export function LaunchPage() {
         persona:      persona ?? undefined,
       });
       // The lifecycle test activity has a placeholder page instead of the wizard.
-      navigate(claims.moduleId === TEST_LIFECYCLE_MODULE_ID ? '/test-activity' : '/wizard', { replace: true });
+      if (claims.moduleId === TEST_LIFECYCLE_MODULE_ID) { navigate('/test-activity', { replace: true }); return; }
+      // A survey hands the student to the survey (WP7) instead of the wizard. Only the server
+      // knows an activity's kind, so ask it; if asking fails, the wizard handles the session.
+      api.session.status()
+        .then(s => navigate(s.kind === 'survey' ? '/survey-start' : '/wizard', { replace: true }))
+        .catch(() => navigate('/wizard', { replace: true }));
     } catch {
       navigate('/error?code=INVALID_TOKEN');
     }

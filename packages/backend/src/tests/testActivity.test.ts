@@ -190,7 +190,8 @@ describe('the four actions', () => {
     expect(grade.post.mock.calls[0][1]).toBe(1);
     expect(grade.post.mock.calls[0][0].sessionId).toBe(t.id);
     expect(await api.sessionDb.getSession(t.id)).toBeFalsy();
-    expect(await landing(t.token)).toBe('ended');
+    // WP7 S1: a finished activity reads as Completed (from the completion record), not "ended".
+    expect(await landing(t.token)).toBe('completed');
     expect(save).not.toHaveBeenCalled();
     expect(badge.issue).not.toHaveBeenCalled();
     save.mockRestore();
@@ -300,7 +301,7 @@ describe('grade failure diagnostics', () => {
     const kept = await api.sessionDb.getSession(t.id) as any;
     expect(kept.state).toBe('COMPLETED');
     expect(kept.testLastScore).toBe(1);
-    expect(await landing(t.token)).toBe('ended');
+    expect(await landing(t.token)).toBe('completed');
   });
 
   it('names the step when the grade client throws a GradeError', async () => {
@@ -387,7 +388,9 @@ describe('grade failure diagnostics', () => {
     expect(again.body.error.code).toBe('SESSION_ENDED');
     const fresh = await launch(TEST_MODULE, 'ta-kept');
     expect(fresh.id).not.toBe(t.id);
-    expect(await landing(fresh.token)).toBe('not_started');
+    // The fresh session is live, and the landing page says Completed (WP7 S1) with a button
+    // that opens the activity again; only Complete reset makes it "not started".
+    expect(await landing(fresh.token)).toBe('completed');
     await act('reset', t.token);
   });
 

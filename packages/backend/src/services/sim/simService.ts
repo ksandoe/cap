@@ -24,7 +24,7 @@ import { moduleConfigDb } from '../../db/moduleConfigDb';
 export const simActivityRegistry = getSimActivity;
 export { repriceDocument, toPublicDocument, toPublicInstance, toRecipeParameters };
 
-export type ActivityKind = 'sim' | 'live';
+export type ActivityKind = 'sim' | 'live' | 'survey';
 
 /**
  * Resolve a CAP module to its activity kind and, for sim, its activity

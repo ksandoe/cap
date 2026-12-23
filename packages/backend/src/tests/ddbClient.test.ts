@@ -48,6 +48,6 @@ describe('the shared DynamoDB document client', () => {
       .filter(name => name !== 'ddbClient.ts')
       .sort();
     expect(users).toEqual(['adminUserDb.ts', 'assetDb.ts', 'bindingDb.ts', 'completionDb.ts', 'draftDb.ts', 'evalDb.ts', 'ltiNonceDb.ts', 'moduleConfigDb.ts', 'paramDb.ts',
-      'recipeDb.ts', 'sapPool.ts', 'sessionDb.ts', 'simDb.ts']);
+      'recipeDb.ts', 'sapPool.ts', 'sessionDb.ts', 'simDb.ts', 'surveyTicketDb.ts']);
   });
 });

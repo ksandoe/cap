@@ -1,6 +1,6 @@
-# Decision (built): each Canvas assignment opens the activity chosen at its first launch (A7)
+# Decision (deployed): each Canvas assignment opens the activity chosen at its first launch (A7)
 
-**Date:** 2026-12-22. Written by Claude for Kent. **Status: built, not deployed.**
+**Date:** 2026-12-22. Written by Claude for Kent. **Status: built and deployed 2026-12-22** (student function v17, admin function v1; Kent tested three assignments in the dev course the same day).
 **Model:** Kent's (2026-12-22): "if upon launch, the resource id is not found … the instructor picks the activity from a list … this choice then maps the resource id to the activity such that further launches skip the mapping step; each activity can only be mapped to one resource id." Kent's answers the same day: an activity is unique **within each course**; **anyone may pick for now**, the guard comes later.
 **Design input:** Aliyah's A7 design note (PR 96, section 10 of `docs/decisions/2026-11-launch-and-grade-return.md`); differences in §5.
 **Why now:** the consent survey (`docs/decisions/2026-12-survey-launch.md`) runs in week 1 next to other CAP assignments, and one `LTI_DEFAULT_ACTIVITY_ID` cannot serve both. Mir confirmed on 2026-12-22 that separate placements get separate resource link IDs, and Kent set up three test assignments in the dev course (lifecycle test, sales simulation, survey).

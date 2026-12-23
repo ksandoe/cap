@@ -11,6 +11,7 @@ import { recipeRouter }     from './routes/recipe';
 import { assessmentRouter } from './routes/assessment';
 import { simRouter }        from './routes/sim';
 import { testActivityRouter } from './routes/testActivity';
+import { surveyRouter }     from './routes/survey';
 import { isTestActivityEnabled } from './config/testActivity';
 import { logger }           from './services/eventLogger';
 import { toolJwksHandler }   from './services/lti/toolKey';
@@ -47,4 +48,7 @@ export function mountStudentRoutes(app: express.Express): void {
   app.use('/recipe',     authMiddleware, recipeRouter);
   app.use('/sim',        authMiddleware, simRouter);
   app.use('/test-activity', authMiddleware, testActivityRouter);
+  // The consent survey: /start takes the student token; resolve and complete take Qualtrics'
+  // shared secret; /done is a plain page (routes/survey.ts).
+  app.use('/survey', surveyRouter);
 }

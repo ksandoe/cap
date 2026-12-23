@@ -42,6 +42,7 @@ import {
   getOrCreateSimInstance, resolveActivity, toRecipeParameters, verifySimActivity,
 } from '../sim/simService';
 import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID, type GradeFailure } from '@cap/shared';
+import { completionDb }       from '../../db/completionDb';
 import { describeGradeFailure } from '../grade/gradeDiagnostics';
 import { isTestActivityEnabled } from '../../config/testActivity';
 
@@ -144,7 +145,8 @@ export async function createSession(ltiContext: {
 
   let sapUsername: string | undefined;
   let parameters:  Record<string, string>;
-  if (isTestModule) {
+  if (isTestModule || activityKind === 'survey') {
+    // A survey hands the student to Qualtrics (WP7): no SAP account, no parameters.
     parameters = {};
   } else if (activityKind === 'sim') {
     if (!definition) throw new Error('SIM_NOT_CONFIGURED');
@@ -257,16 +259,38 @@ export async function getSession(req: Request, res: Response): Promise<void> {
  * addresses, no answers.
  */
 export async function getLandingStatus(req: Request, res: Response): Promise<void> {
-  const session = await sessionDb.getSession(req.session!.sessionId) as any;
-  const gone = !session || ['COMPLETED', 'EXPIRED', 'INTERRUPTED'].includes(session.state);
-  if (gone) { res.json({ status: 'ended' }); return; }
+  const token = req.session!;
+  const [session, cfg] = await Promise.all([
+    sessionDb.getSession(token.sessionId) as Promise<any>,
+    moduleConfigDb.getConfig(token.moduleId),
+  ]);
+  const kind = token.moduleId === TEST_LIFECYCLE_MODULE_ID ? 'test'
+    : cfg.activityKind === 'survey' ? 'survey' : 'activity';
+  const live = !!session && !['COMPLETED', 'EXPIRED', 'INTERRUPTED'].includes(session.state);
 
+  // S1 (WP7): a finished activity reads as Completed, from the durable completion record, even
+  // after the session is gone or on a relaunch days later. A failed read only loses this line.
+  let record: any = null;
+  if (token.canvasUuid) {
+    try { record = await completionDb.get(token.canvasUuid, token.moduleId); }
+    catch (err) { logger.warn(EVENTS.COMPLETION_RECORD_FAILED, { what: 'landing-status', error: String(err) }); }
+  }
+  if (record?.status === 'completed') {
+    const grade = record.gradeState === 'posted' ? 'posted'
+      : record.gradeState === 'pending' || record.gradeState === 'failed' ? 'pending' : 'none';
+    // A survey is never opened again once completed (one counted response). Another activity
+    // may be opened again while this launch's session is live.
+    res.json({ status: 'completed', kind, grade, canOpen: kind !== 'survey' && live });
+    return;
+  }
+
+  if (!live) { res.json({ status: 'ended', kind }); return; }
   const phaseReached = Number(session.phaseReached) || PHASES.CHECKIN;
   const status =
     session.state === 'SAVED'         ? 'saved' :
     phaseReached <= PHASES.CHECKIN    ? 'not_started' :
                                         'in_progress';
-  res.json({ status, phaseReached, attemptNumber: session.attemptNumber ?? 1 });
+  res.json({ status, kind, phaseReached, attemptNumber: session.attemptNumber ?? 1 });
 }
 
 export async function submitCheckin(req: Request, res: Response): Promise<void> {
@@ -496,6 +520,11 @@ export async function createRetry(req: Request, res: Response): Promise<void> {
 
   if (!parent && claims.sessionId !== req.params.id) {
     res.status(404).json({ error: 'SESSION_NOT_FOUND' });
+    return;
+  }
+  // A survey has no conversation to retry, and one counted response per student (WP7 §5a).
+  if ((await moduleConfigDb.getConfig(parent?.moduleId ?? claims.moduleId)).activityKind === 'survey') {
+    res.status(409).json({ error: { code: 'NOT_RETRYABLE', message: 'A survey cannot be retried.' } });
     return;
   }
 

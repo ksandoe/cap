@@ -92,6 +92,10 @@ export const adminApi = {
       bind:   (b: { platformKey: string; linkKey: string; activityId: string; confirm?: boolean }) => request<any>('POST', '/admin/bindings', b),
       unbind: (b: { platformKey: string; linkKey: string }) => request<any>('POST', '/admin/bindings/unbind', b),
     },
+    surveys: {
+      list: () => request<{ surveys: SurveyActivity[]; hosts: string[] }>('GET', '/admin/surveys'),
+      save: (s: SurveyActivity) => request<{ survey: SurveyActivity }>('POST', '/admin/surveys', s),
+    },
     sapPool: {
       status:  ()                     => request<any>('GET',  '/admin/sap-pool/status'),
       import:  (accounts: any[])      => request<any>('POST', '/admin/sap-pool/import', { accounts }),
@@ -118,3 +122,6 @@ export const adminApi = {
     },
   },
 };
+
+/** A survey activity (WP7 S2): a title, a description and the survey's address. */
+export interface SurveyActivity { moduleId: string; moduleTitle: string; moduleDescription: string; surveyAddress: string }

@@ -120,7 +120,7 @@ describe('loading a secret', () => {
   it('only allows the sensitive names, and none of the switches', () => {
     expect([...SECRET_KEYS].sort()).toEqual([
       'ADMIN_JWT_SECRET', 'DATABASE_URL', 'LEARNER_KEY_SECRET', 'LTI_PRIVATE_KEY',
-      'OPENAI_API_KEY', 'SAP_CLIENT_SECRET', 'SESSION_JWT_SECRET',
+      'OPENAI_API_KEY', 'SAP_CLIENT_SECRET', 'SESSION_JWT_SECRET', 'SURVEY_SERVICE_SECRET',
     ]);
     for (const dangerous of ['USE_LOCAL_DB', 'NODE_ENV', 'ENABLE_DEV_ROUTES', 'LLM_MODE', 'APP_SECRETS_ID', 'DYNAMODB_TABLE_SESSIONS']) {
       expect(SECRET_KEYS as readonly string[]).not.toContain(dangerous);

@@ -10,8 +10,8 @@ A placeholder activity for testing the **structure** (the Canvas launch, the lan
 
 | Choice | What it does on CAP's side | Landing page afterwards |
 |---|---|---|
-| **Passed / completed** | Runs the real completion path: posts a score of **1.0**, ends the session | finished |
-| **Completed, not passed** | The same with a score of **0.0** | finished |
+| **Passed / completed** | Runs the real completion path: posts a score of **1.0**, ends the session | "Completed", with the grade line and "Open the activity again" while the session is live |
+| **Completed, not passed** | The same with a score of **0.0** | "Completed" |
 | **In progress** | Marks the session as started | "In progress" |
 | **Complete reset** | Deletes the session and the test activity's completion record (B3), so the next click starts fresh | not started |
 

@@ -1,6 +1,6 @@
 # Work package 7: the consent survey launch
 
-**Status:** draft for Kent, 2026-12-21. Written by Claude as the architect. Who builds which task is Kent's call.
+**Status:** S0 deployed and S1–S5 built (2026-12-22, not deployed); S6–S8 to do. Written by Claude as the architect, 2026-12-21. Who builds which task is Kent's call.
 **Design:** `docs/decisions/2026-12-survey-launch.md`. Read it first: it says what was decided and why, and this page says what to build and how to know it works.
 **Deadline:** week 1 of the Spring 2027 term, when students take the survey. S8 is needed only by the end of the term.
 
@@ -10,14 +10,14 @@ S0 (A7) and S1 come first and help every activity, not only the survey. S2 to S5
 
 | Task | What | Depends on |
 |---|---|---|
-| S0 | **A7: choose the activity by the launch's resource link** (WP6; design in PR 96). Built 2026-12-22, `docs/decisions/2026-12-activity-binding.md` | A1 (deployed) |
-| S1 | **Completed state on the landing page** | B3 (deployed) |
-| S2 | Survey activity kind and its survey address | |
-| S3 | Survey tickets and `/survey/start` | S2 |
-| S4 | `/survey/resolve` and `/survey/complete` | S3 |
-| S5 | `/survey/done` page and the landing page's survey wording | S1, S3 |
+| S0 | **A7: choose the activity by the launch's resource link** (WP6; design in PR 96). Built and deployed 2026-12-22, `docs/decisions/2026-12-activity-binding.md` | A1 (deployed) |
+| S1 | **Completed state on the landing page**. Built 2026-12-22 | B3 (deployed) |
+| S2 | Survey activity kind and its survey address. Built 2026-12-22 | |
+| S3 | Survey tickets and `/survey/start`. Built 2026-12-22 | S2 |
+| S4 | `/survey/resolve` and `/survey/complete`. Built 2026-12-22 | S3 |
+| S5 | `/survey/done` page and the landing page's survey wording. Built 2026-12-22 | S1, S3 |
 | S6 | Admin "mark complete" recovery action | S4 |
-| S7 | Qualtrics setup guide, and one end-to-end test with a real test survey | S4, S5 |
+| S7 | Qualtrics setup guide (written: `docs/qualtrics-survey-setup.md`), and one end-to-end test with a real test survey | S4, S5 |
 | S8 | End-of-term "keep only consenting learners" job | independent |
 
 ## S1. Completed state on the landing page
@@ -30,7 +30,9 @@ Today `GET /session/status` returns `not_started`, `in_progress`, `saved` or `en
 
 An activity (module) can be of kind `survey`, with a `surveyAddress`. Authors set it in the admin app. On save, the address must be `https` and its host must be on `SURVEY_HOST_ALLOWLIST` (a setting holding Chico State's Qualtrics host); otherwise refuse. A survey activity has no conversation, check-in or simulator, and the student app routes it to the survey hand-off, not `/wizard` (the same way `LaunchPage.tsx` routes the lifecycle test today).
 
-**Done when:** an author can create a survey activity with an allowed address, a disallowed host or `http` address is refused with a clear message, and new recipe fields are in both `publishDraft` and `draftFromRecipe` (they whitelist fields).
+**Done when:** an author can create a survey activity with an allowed address, and a disallowed host or `http` address is refused with a clear message.
+
+**As built:** a separate admin page, Authoring → Surveys, instead of new recipe fields, so `publishDraft` and `draftFromRecipe` are unchanged (decision note §10).
 
 ## S3. Survey tickets and `/survey/start`
 
@@ -74,9 +76,11 @@ Then one end-to-end run on the dev Canvas with a test survey (synthetic answers 
 
 A script, run once by a researcher after grades are submitted. Input: a file of consenting learner keys exported from Qualtrics. It lists what CAP holds per learner key (sessions, saved state, simulator state, completion records, evaluations), shows counts of what would be kept and deleted, asks for confirmation, deletes everything for learner keys not on the list, and prints counts only. It never stores the list and refuses to write its output inside a git repository (like `scripts/export-evaluations.ts`). David reviews it before it is run on real data.
 
-## Deploy steps (when S2 to S5 are merged)
+## Deploy steps (when S1 to S5 are merged)
 
-1. Create the DynamoDB table `cap-survey-tickets` (partition key `ticketHash`, string; on demand; time to live on `ttl`).
-2. Add `SURVEY_SERVICE_SECRET` (a random value, generated in your own terminal) to `cap/prod/app`, and set `SURVEY_HOST_ALLOWLIST` on both functions (the admin app checks the address on save; the student function checks it again before redirecting), in the console.
-3. Deploy the student and admin functions.
-4. Give the secret to the person building the Qualtrics side by a private route, never in chat or a file in the repository.
+1. Create the DynamoDB table `cap-survey-tickets` (partition key `ticketHash`, string; on demand; time to live on `ttl`). The function roles already cover `cap-*` tables.
+2. Add `SURVEY_SERVICE_SECRET` to `cap/prod/app`: a random value of at least 32 characters, generated in your own terminal (`docs/qualtrics-survey-setup.md` has a command). Under 32 characters, or missing, resolve and complete answer 503.
+3. In the console, set `SURVEY_HOST_ALLOWLIST` on **both** functions to the host of the survey's address (the admin app checks the address on save; the student function checks it again before redirecting). `SURVEY_TICKET_TTL_DAYS` (default 30), `SURVEY_GRADE_WAIT_MS` (default 5000) and `DYNAMODB_TABLE_SURVEY_TICKETS` (default `cap-survey-tickets`) can stay unset.
+4. Deploy the student and admin functions.
+5. In the admin app, Authoring → Surveys: create the survey with its address. Then launch the survey assignment once from Canvas and choose the survey on the setup page.
+6. Give the secret to the person building the Qualtrics side by a private route, never in chat or a file in the repository. Then build the Qualtrics side (`docs/qualtrics-survey-setup.md`).
