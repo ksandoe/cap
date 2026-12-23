@@ -31,7 +31,7 @@ export type { AppKind };
 /** The student app's page routes that the server must serve index.html for, so that opening
  *  or refreshing one directly works in a deployed build. Keep in step with the routes in
  *  packages/frontend-student/src/App.tsx (a test checks). */
-export const STUDENT_PAGES = ['launch', 'landing', 'wizard', 'error', 'exit', 'test-activity'] as const;
+export const STUDENT_PAGES = ['launch', 'landing', 'wizard', 'error', 'exit', 'test-activity', 'survey-start'] as const;
 
 /** The routes of one side, added to the app after the shared middleware. */
 export type MountRoutes = (app: express.Express) => void;

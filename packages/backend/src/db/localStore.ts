@@ -1032,6 +1032,28 @@ export const localCompletionDb = {
     return table('cap-completions')
       .filter(r => r.gradeState === 'pending' || r.gradeState === 'failed');
   },
+  async claimSurveyCompletion(learnerKey: string, activityId: string, ticketHash: string, at: string, ttl: number) {
+    const t = table('cap-completions');
+    let row = t.find(r => r.learnerKey === learnerKey && r.activityId === activityId);
+    if (row?.surveyTicketHash) return row.surveyTicketHash === ticketHash ? 'same' as const : 'other' as const;
+    if (row?.status === 'completed') return 'other' as const;
+    if (!row) { row = { learnerKey, activityId }; t.push(row); }
+    Object.assign(row, { status: 'completed', surveyTicketHash: ticketHash, completedAt: at, updatedAt: at,
+                         lastResult: { score: 1, badgeAwarded: false }, ttl });
+    save();
+    return 'won' as const;
+  },
+};
+
+// ── surveyTicketDb (WP7): hashed survey tickets ─────────────────────────────
+export const localSurveyTicketDb = {
+  async put(row: Item) {
+    table('cap-survey-tickets').push(row);
+    save();
+  },
+  async get(ticketHash: string) {
+    return table('cap-survey-tickets').find(r => r.ticketHash === ticketHash) ?? null;
+  },
 };
 
 export const LOCAL_DEMO_MODULE_ID = DEMO_MODULE_ID;

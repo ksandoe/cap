@@ -33,7 +33,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       window.location.assign(`/exit?reason=expired${dev}`);
       return new Promise<T>(() => {}); // navigation in progress
     }
-    throw new Error(`API error ${resp.status}: ${text}`);
+    let code: string | undefined;
+    try { code = JSON.parse(text)?.error?.code; } catch { /* not JSON */ }
+    throw new ApiError(resp.status, code, `API error ${resp.status}: ${text}`);
   }
   return resp.json();
 }
@@ -45,6 +47,22 @@ export function decodeSessionToken(token: string): {
   return JSON.parse(atob(token.split('.')[1]));
 }
 
+/** What GET /session/status answers (the landing page and the launch page read it). */
+export interface LandingStatus {
+  status: 'not_started' | 'in_progress' | 'saved' | 'ended' | 'completed';
+  kind?: 'activity' | 'survey' | 'test';
+  phaseReached?: number; attemptNumber?: number;
+  /** Completed only: whether the grade has reached Canvas. */
+  grade?: 'posted' | 'pending' | 'none';
+  /** Completed only: whether the button may open the activity again. */
+  canOpen?: boolean;
+}
+
+/** Thrown for a 4xx/5xx; `code` is the server's error code when it sent one. */
+export class ApiError extends Error {
+  constructor(public status: number, public code: string | undefined, message: string) { super(message); }
+}
+
 export interface CheckinQuestion {
   questionKey:  string;
   questionText: string;
@@ -54,12 +72,15 @@ export interface CheckinQuestion {
 }
 
 export const api = {
+  survey: {
+    /** Issue a survey ticket; answers the survey address to go to (WP7 S3). */
+    start: () => request<{ redirect: string }>('POST', '/survey/start'),
+  },
   session: {
     get:              (id: string)           => request<any>('GET', `/session/${id}`),
     /** Landing-page status for the token's own session. Always answers normally, even
      *  when the session has ended, so polling it never sends the page anywhere. */
-    status:           ()                     => request<{ status: 'not_started' | 'in_progress' | 'saved' | 'ended';
-                                                          phaseReached?: number; attemptNumber?: number }>('GET', '/session/status'),
+    status:           ()                     => request<LandingStatus>('GET', '/session/status'),
     submitCheckin:    (id: string, responses: any) => request<any>('POST', `/session/${id}/checkin`, { responses }),
     verifySap:        (id: string)           => request<any>('POST', `/session/${id}/verify-sap`),
     verifyStatus:     (id: string)           => request<any>('GET',  `/session/${id}/verify-status`),

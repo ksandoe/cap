@@ -26,8 +26,11 @@ export interface ModuleConfig {
   dimensionFloor: number;   // default 40
   // Activity kind (work package 1): 'sim' runs the embedded simulator and
   // takes session parameters from the learner's sim instance; 'live' uses
-  // the SAP account pool. Defaults from SAP_MODE when unset.
-  activityKind?:   'sim' | 'live';
+  // the SAP account pool. Defaults from SAP_MODE when unset. 'survey' hands the student to
+  // an outside survey (work package 7): no conversation, no SAP account, no simulator.
+  activityKind?:   'sim' | 'live' | 'survey';
+  // Where a survey activity sends the student (https, host on SURVEY_HOST_ALLOWLIST).
+  surveyAddress?:  string;
   // Which simulator assignment this module resolves to (registry key —
   // 'pilot-sales-process' today). Required when activityKind is 'sim'.
   simAssignmentId?: string;

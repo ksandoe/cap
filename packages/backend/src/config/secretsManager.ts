@@ -58,6 +58,8 @@ export const SECRET_KEYS = [
   'SAP_CLIENT_SECRET',
   'DATABASE_URL',
   'LTI_PRIVATE_KEY',
+  // Shared with Qualtrics' Web Service calls to /survey/resolve and /survey/complete (WP7).
+  'SURVEY_SERVICE_SECRET',
 ] as const;
 
 /** Names a deployed function cannot start safely without (see assertProductionSecrets). */

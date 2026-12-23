@@ -49,6 +49,7 @@ import * as platform    from '../services/admin/platformService';
 import { handleAuthConfig, handleCognitoSignIn, handleDevSignIn, handleMe } from '../services/admin/authService';
 import * as accounts from '../services/admin/accountService';
 import * as bindings from '../services/admin/bindingService';
+import * as surveys from '../services/admin/surveyAdminService';
 
 export const adminRouter = asyncRouter();
 
@@ -106,6 +107,9 @@ adminRouter.post('/module-config',               requireRole(['instructor']), ad
 adminRouter.get( '/bindings',                    requireRole(['instructor']), bindings.listBindingsHandler);
 adminRouter.post('/bindings',                    requireRole(['instructor']), bindings.bindHandler);
 adminRouter.post('/bindings/unbind',             requireRole(['instructor']), bindings.unbindHandler);
+// Survey activities (WP7 S2): authors create activities
+adminRouter.get( '/surveys',                     requireRole(['author']), surveys.listSurveys);
+adminRouter.post('/surveys',                     requireRole(['author']), surveys.saveSurvey);
 // Platform settings — master rubric override.
 adminRouter.get(   '/platform',                  requireRole(['admin']), platform.getPlatform);
 adminRouter.put(   '/platform/rubric',           requireRole(['admin']), platform.saveRubric);

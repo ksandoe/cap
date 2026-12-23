@@ -28,6 +28,7 @@
  */
 import crypto from 'crypto';
 import { completionDb } from '../../db/completionDb';
+import { moduleConfigDb } from '../../db/moduleConfigDb';
 import { postGradeToCanvas } from './gradeService';
 import { describeGradeFailure } from './gradeDiagnostics';
 import { logger } from '../eventLogger';
@@ -233,9 +234,10 @@ export async function retryGradePost(record: any): Promise<{ posted: boolean; re
   const key = KEY(record.learnerKey, record.activityId);
   const attempts = (record.gradePostAttempts ?? 0) + 1;
 
-  // postGradeToCanvas only reads sessionId (logs), agsEndpoint and ltiSub.
+  // postGradeToCanvas only reads sessionId (logs), agsEndpoint and ltiSub. The stand-in id
+  // uses the record reference, never the learner key, because it is written to the logs.
   const pseudoSession = {
-    sessionId:  record.posting?.lastSessionId ?? `completion:${record.learnerKey}:${record.activityId}`,
+    sessionId:  record.posting?.lastSessionId ?? `completion:${recordRef(record.learnerKey, record.activityId)}`,
     agsEndpoint: record.posting?.lineItemUrl,
     ltiSub:      record.posting?.ltiSub,
   };
@@ -279,6 +281,12 @@ export async function listPendingGrades(): Promise<Record<string, unknown>[]> {
  * from nothing; real records are never deleted by any route.
  */
 export async function deleteCompletion(learnerKey: string, activityId: string): Promise<void> {
+  // A survey's record is never deleted: deleting it would reopen the survey to a retake and
+  // break "one counted response per student" (WP7 §5a). Refused whatever the caller.
+  if ((await moduleConfigDb.getConfig(activityId)).activityKind === 'survey') {
+    logger.warn(EVENTS.COMPLETION_DELETE_REFUSED, { recordRef: recordRef(learnerKey, activityId), reason: 'survey' });
+    return;
+  }
   await safe(() => completionDb.delete(learnerKey, activityId), 'deleteCompletion');
 }
 

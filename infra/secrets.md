@@ -11,7 +11,7 @@ One secret is one permission boundary: whoever can read any of it reads all of i
 | Secret | Holds | Who can read it |
 |---|---|---|
 | **`cap/prod/admin`** (the admin function's secrets; created when the admin app moves to its own function, `docs/decisions/2026-12-admin-split.md`) | `ADMIN_JWT_SECRET` (its own value, never equal to `SESSION_JWT_SECRET`), `OPENAI_API_KEY` | The **admin** function's role, and Kent and Devin. **Not** the student function. |
-| **`cap/prod/app`** (the student function's runtime secrets; any `ADMIN_PASSKEY` here is obsolete and should be removed: the passkey no longer exists) | `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL` (only if it holds a password) | The function's role, and Kent and Devin. **Nobody else.** |
+| **`cap/prod/app`** (the student function's runtime secrets; any `ADMIN_PASSKEY` here is obsolete and should be removed: the passkey no longer exists) | `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `OPENAI_API_KEY`, `SURVEY_SERVICE_SECRET` (shared with the Qualtrics survey's Web Service steps; changing it means changing both at once), `SAP_CLIENT_SECRET`, `DATABASE_URL` (only if it holds a password) | The function's role, and Kent and Devin. **Nobody else.** |
 | **`cap/lti-dev`** (the Canvas key) | `LTI_PRIVATE_KEY`: the tool's **private key for the dev Canvas instance** (a PEM, multi-line), for grade return | The student function's role, the **admin function's** role (manual grade retry, decision note `2026-12-admin-split.md` §3), and **Aliyah** (read-only), because she builds the grade-return code |
 
 - Production Canvas will get its own key pair and its own deployment, so its key will be a separate secret (for example `cap/lti-prod`) that Aliyah does not read.
@@ -20,7 +20,7 @@ One secret is one permission boundary: whoever can read any of it reads all of i
 - `SESSION_JWT_SECRET` rotating signs everyone out. **Never change `LEARNER_KEY_SECRET` once real students have launched.**
 
 ## The rules the loader follows
-- Only these names are accepted from a secret: `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `ADMIN_JWT_SECRET`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL`, `LTI_PRIVATE_KEY`. Anything else is ignored (a leftover `ADMIN_PASSKEY` included) and named in a log line, so a secret can never switch on `USE_LOCAL_DB` or repoint a table.
+- Only these names are accepted from a secret: `SESSION_JWT_SECRET`, `LEARNER_KEY_SECRET`, `ADMIN_JWT_SECRET`, `OPENAI_API_KEY`, `SAP_CLIENT_SECRET`, `DATABASE_URL`, `LTI_PRIVATE_KEY`, `SURVEY_SERVICE_SECRET`. Anything else is ignored (a leftover `ADMIN_PASSKEY` included) and named in a log line, so a secret can never switch on `USE_LOCAL_DB` or repoint a table.
 - **A name may be in only one secret.** The same name in two is applied from neither, and logged naming both, so it is never unclear which value is used.
 - A variable already set on the function wins over a secret, so you can move values one at a time. A stale one is reported by name.
 - **A broken secret does not stop the app, unless the app cannot start safely without it.** A secret that cannot be read, is not text, is not valid JSON or is not an object is skipped. A single value that is not a non-empty text value (a key stored as a nested object, a `null`, an empty string) is skipped on its own, and the rest of its secret still applies. A name found in two secrets is applied from neither. Each is logged as `[secrets] ERROR: ...`, naming the secret or setting and the problem.

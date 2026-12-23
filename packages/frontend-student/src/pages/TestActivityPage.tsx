@@ -19,9 +19,9 @@ interface Choice { action: TestActivityAction; label: string; hint: string }
 
 const CHOICES: Choice[] = [
   { action: 'pass',        label: 'Passed / completed',
-    hint: 'Posts a score of 1.0 to Canvas and ends the session. The landing page then says finished.' },
+    hint: 'Posts a score of 1.0 to Canvas and ends the session. The landing page then says "Completed".' },
   { action: 'fail',        label: 'Completed, not passed',
-    hint: 'Posts a score of 0.0 and ends the session.' },
+    hint: 'Posts a score of 0.0 and ends the session. The landing page then says "Completed".' },
   { action: 'in-progress', label: 'In progress',
     hint: 'Marks the session as started. The landing page then says "In progress".' },
   { action: 'reset',       label: 'Complete reset',

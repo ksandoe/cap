@@ -20,12 +20,13 @@
  *     the status endpoint.
  *   - Polling never leaves the page. The status endpoint answers normally for a
  *     finished session, and a failure shows a small note and keeps the last status.
- *   - It does not know a result. "Completed" cannot be shown until completion is
- *     recorded per learner (work package 6, B3), so a finished session reads as ended.
+ *   - "Completed" comes from the durable completion record (WP7 S1), so it holds after the
+ *     session is gone and on a relaunch. It says whether the grade reached Canvas, never a score.
+ *   - A survey (WP7) gets survey wording, and once completed no button: one response each.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { api, decodeSessionToken } from '../services/api';
+import { api, decodeSessionToken, type LandingStatus } from '../services/api';
 import { useSessionStore } from '../store/sessionStore';
 
 const POLL_MS = 8000;
@@ -34,7 +35,7 @@ const PHASE_LABEL: Record<number, string> = {
   1: 'check-in', 2: 'activity', 3: 'reflection conversation', 4: 'summary',
 };
 
-type Status = { status: 'not_started' | 'in_progress' | 'saved' | 'ended'; phaseReached?: number };
+type Status = LandingStatus;
 
 /** True when this page is inside another page's frame. Comparing the two window
  *  objects is allowed across origins; reading anything from the top window is not. */
@@ -103,6 +104,8 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
           if (stopped) return;
           failures = 0; setStatus(s); setStatusFailed(false);
           if (s.status === 'ended') { stopped = true; return; }
+          // Completed cannot change back; keep asking only until the grade has gone through.
+          if (s.status === 'completed' && s.grade !== 'pending') { stopped = true; return; }
           schedule();
         })
         .catch((e: Error) => {
@@ -141,8 +144,14 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
   if (badToken) return <Navigate to="/error?code=INVALID_TOKEN" replace />;
 
   const ended = status?.status === 'ended';
-  const label = status?.status === 'in_progress' || status?.status === 'saved'
-    ? 'Continue the activity'
+  const completed = status?.status === 'completed';
+  const survey = status?.kind === 'survey';
+  // Before the first answer (or if the server cannot be reached) the button is offered, as before.
+  const showButton = completed ? !!status?.canOpen : !ended;
+  const label = survey
+    ? (status?.status === 'in_progress' ? 'Continue the survey' : 'Start the survey')
+    : completed ? 'Open the activity again'
+    : status?.status === 'in_progress' || status?.status === 'saved' ? 'Continue the activity'
     : status?.status === 'not_started' ? 'Start the activity' : 'Open the activity';
 
   return (
@@ -152,25 +161,40 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
         <p style={{ color: '#444', lineHeight: 1.6 }}>{recipe.moduleDescription}</p>
       )}
 
-      <ul style={{ color: '#555', lineHeight: 1.7, paddingLeft: 20 }}>
-        <li>The activity opens in a new browser tab, so you have the whole window to work in.</li>
-        <li>Your progress is saved as you go. If you stop, open this assignment in Canvas again to pick up where you left off.</li>
-        <li>When you have finished, you can close the new tab.</li>
-      </ul>
+      {survey ? (
+        <ul style={{ color: '#555', lineHeight: 1.7, paddingLeft: 20 }}>
+          <li>The survey opens in a new browser tab.</li>
+          <li>You can take it once. When you have finished, you can close that tab; this page then shows Completed.</li>
+        </ul>
+      ) : (
+        <ul style={{ color: '#555', lineHeight: 1.7, paddingLeft: 20 }}>
+          <li>The activity opens in a new browser tab, so you have the whole window to work in.</li>
+          <li>Your progress is saved as you go. If you stop, open this assignment in Canvas again to pick up where you left off.</li>
+          <li>When you have finished, you can close the new tab.</li>
+        </ul>
+      )}
 
       <div role="status" aria-live="polite" className={ended ? 'notice warning' : 'notice'}>
         {status === null && 'Checking your progress…'}
-        {status?.status === 'not_started' && 'You have not started yet.'}
-        {status?.status === 'in_progress' &&
-          `In progress: you are at the ${PHASE_LABEL[status.phaseReached ?? 1] ?? 'activity'} stage.`}
+        {status?.status === 'not_started' && (survey ? 'Not started.' : 'You have not started yet.')}
+        {status?.status === 'in_progress' && (survey
+          ? 'You have opened the survey. Finish it in the other tab.'
+          : `In progress: you are at the ${PHASE_LABEL[status.phaseReached ?? 1] ?? 'activity'} stage.`)}
+        {completed && <>
+          <strong>Completed.</strong>
+          {status?.grade === 'posted'  && ' Your grade has been sent to Canvas.'}
+          {status?.grade === 'pending' && ' Your grade is on its way to Canvas.'}
+        </>}
         {status?.status === 'saved' && 'Your progress is saved. You can continue where you left off.'}
-        {ended && 'This session has ended. If you still need to work on the activity, open this assignment in Canvas again to start a new session.'}
+        {ended && (survey
+          ? 'This session has ended. Open this assignment in Canvas again to take the survey.'
+          : 'This session has ended. If you still need to work on the activity, open this assignment in Canvas again to start a new session.')}
         {statusFailed && (
           <div className="muted" style={{ marginTop: 6 }}>Could not check your progress just now. This page will try again.</div>
         )}
       </div>
 
-      {!ended && (
+      {showButton && (
         <>
           <a className="primary" href={`/launch${search}`} target="_blank" rel="noopener noreferrer"
             onClick={() => setOpened(true)}
@@ -179,7 +203,7 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
           </a>
           {opened && (
             <p className="muted" style={{ marginTop: 12 }}>
-              The activity should have opened in a new tab. This page updates by itself as you work.
+              The {survey ? 'survey' : 'activity'} should have opened in a new tab. This page updates by itself as you work.
               If nothing opened, check that your browser allows new tabs from this site.
             </p>
           )}

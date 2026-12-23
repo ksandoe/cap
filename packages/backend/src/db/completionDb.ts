@@ -54,6 +54,29 @@ const ddbCompletionDb = {
     }));
   },
 
+  /**
+   * The first completion of a survey wins (WP7 §5a). Marks the record completed and stores the
+   * winning ticket's hash, only if no ticket has claimed it yet. Returns 'won' only to the one
+   * call whose write succeeded, 'same' when the winning ticket asks again, 'other' otherwise.
+   */
+  async claimSurveyCompletion(learnerKey: string, activityId: string, ticketHash: string, at: string, ttl: number) {
+    try {
+      await ddb.send(new UpdateCommand({
+        TableName: TABLE, Key: { learnerKey, activityId },
+        // Not yet claimed by a ticket, and not completed some other way (such as a later admin action).
+        ConditionExpression: 'attribute_not_exists(surveyTicketHash) AND (attribute_not_exists(#s) OR #s <> :c)',
+        UpdateExpression: 'SET #s = :c, surveyTicketHash = :h, completedAt = :at, updatedAt = :at, lastResult = :r, #ttl = :ttl',
+        ExpressionAttributeNames: { '#s': 'status', '#ttl': 'ttl' },
+        ExpressionAttributeValues: { ':c': 'completed', ':h': ticketHash, ':at': at, ':r': { score: 1, badgeAwarded: false }, ':ttl': ttl },
+      }));
+      return 'won' as const;
+    } catch (e) {
+      if ((e as any)?.name !== 'ConditionalCheckFailedException') throw e;
+      const r = await ddb.send(new GetCommand({ TableName: TABLE, Key: { learnerKey, activityId }, ConsistentRead: true }));
+      return r.Item?.surveyTicketHash === ticketHash ? 'same' as const : 'other' as const;
+    }
+  },
+
   /** Remove one record (the lifecycle test activity's reset). */
   async delete(learnerKey: string, activityId: string) {
     await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { learnerKey, activityId } }));

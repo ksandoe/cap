@@ -1,6 +1,6 @@
-# Decision (proposed): the consent survey launches from Canvas through CAP, and Qualtrics reports completion server to server
+# Decision (S1–S5 built): the consent survey launches from Canvas through CAP, and Qualtrics reports completion server to server
 
-**Date:** 2026-12-21. Written by Claude for Kent. **Status: proposed.** The decisions in §2 are Kent's (2026-12-20/21); the flow in §3 is the design Kent asked to have written up on 2026-12-21. Not yet reviewed by David or Arash. **Updated 2026-12-21:** one counted response per student (§5a), at Kent's request: two responses could hold contradictory consent answers.
+**Date:** 2026-12-21. Written by Claude for Kent. **Status: S1–S5 built 2026-12-22, not deployed (§10); S6–S8 proposed.** The decisions in §2 are Kent's (2026-12-20/21); the flow in §3 is the design Kent asked to have written up on 2026-12-21. Not yet reviewed by David or Arash. **Updated 2026-12-21:** one counted response per student (§5a), at Kent's request: two responses could hold contradictory consent answers.
 **Builds on:** `docs/decisions/2026-11-launch-and-grade-return.md` (landing page, completion record, grade return), `docs/decisions/2026-12-launch-verification.md` (A1, A2), the A7 design note (activity chosen by resource link; PR 96, open).
 **Work package:** `docs/work-packages/wp7-survey-launch.md`.
 
@@ -39,7 +39,7 @@ The simpler design puts the learner key in the survey address. A student can edi
 - **The hand-off to the new tab** uses the same session token in the address as the existing activity (row 3 of the pre-launch list, A3). When A3 replaces it, the survey button changes with it.
 - **What Qualtrics holds:** the learner key, the ticket (as embedded data) and the responses, including consent. No name, email or Canvas identifier from CAP. The survey should have **Anonymize responses** on, so Qualtrics does not record IP address or location.
 - **Logs** carry a short reference (a hash prefix), never the ticket or the learner key, the same as grade-retry logs.
-- **Rate limits** on all three survey endpoints.
+- **Rate limits.** As built (§10): resolve and complete slow down callers that send a wrong secret, but never refuse the right one; start needs the student's session token.
 - **The survey address** is checked when an author saves it: `https`, and a host on a configured allowlist (Chico State's Qualtrics host), so a compromised author account cannot turn `/survey/start` into a redirect to any site.
 - **CAP never learns the consent answer,** and the resolve and complete calls carry nothing but the ticket.
 
@@ -78,7 +78,7 @@ See the work package for tasks and tests. In short: a **Completed** state on the
 
 ## 8. Open questions
 
-1. **A7 is on the critical path.** Today one setting (`LTI_DEFAULT_ACTIVITY_ID`) picks the activity for every launch, so a course cannot hold a survey assignment and an activity assignment at once. A7 must be built and tested before week 1.
+1. ~~**A7 is on the critical path.**~~ **Done:** A7 was built and deployed on 2026-12-22 (`docs/decisions/2026-12-activity-binding.md`), and Kent tested three assignments, the survey among them, in the dev course.
 2. ~~Which response counts if a learner key has more than one.~~ **Answered (§5a):** the one with `capStatus = recorded`. Arash should confirm the rule fits the analysis.
 3. **Ticket lifetime:** 30 days is a guess. It must outlast a student who opens the survey and finishes days later, but nothing needs it after the term.
 4. **Who builds the Qualtrics side** (embedded data, the two Web Service elements, the branches, the redirect, Anonymize responses). Probably Arash, from CAP's setup guide.
@@ -96,3 +96,27 @@ See the work package for tasks and tests. In short: a **Completed** state on the
 | **CAP polls the Qualtrics API for finished responses** | CAP would hold a Qualtrics API token able to read every response, including consent, which §2.2 rules out. |
 | **A consent table in CAP** (store only consenting students' data from the start) | Kent decided against (2026-12-21): Qualtrics keeps consent, and the research team alone has access. |
 | **A separate survey-launcher application** (the 2026-11-20 idea, when the survey needed students' email addresses) | No longer needed: the survey takes no email or name, so CAP's own verified launch and landing page do the job. |
+
+## 10. As built (S1–S5, 2026-12-22)
+
+Built by Claude for Kent (work package S1–S5). Not deployed. Where the build settles a detail the design above left open, or differs from it:
+
+| Topic | Built | Why |
+|---|---|---|
+| **Authoring** | A separate admin page, **Authoring → Surveys** (author role): ID, title, description and survey address. The kind and address live in the activity's module config; the title and description in a minimal recipe, so the survey appears on the A7 setup page like any activity. | A survey has none of the authoring wizard's steps, so recipe fields in the wizard would carry nothing but the address. |
+| **Start** | The landing button opens the student app's `/survey-start` page in the new tab. It calls `POST /survey/start` with the session token and replaces the tab's address with the survey address CAP returns. | The student app holds the session token, as for the activity button. Replacing the address leaves no CAP page in the tab's history to go back to. |
+| **Address check** | On save and again at every start: `https`, a host on `SURVEY_HOST_ALLOWLIST` (an empty list refuses every address), no user name or password, and no `ct` already in the address. | §5. |
+| **Rate limits** | After 20 wrong secrets from one address in 10 minutes, more wrong ones get 429. The right secret is **never** refused. The count lives in each function instance's memory. `/survey/start` is not limited separately: it needs a student's session token. | Qualtrics calls from servers it shares with every other Qualtrics customer. A limit that also refused the right secret would let anyone block real completions, and Qualtrics does not retry them. A long random secret cannot be guessed, so the limit only cuts noise. |
+| **Ticket expiry** | Checked in code against the row's `ttl` (default 30 days, `SURVEY_TICKET_TTL_DAYS`), not left to DynamoDB, which deletes expired rows up to days late. | An expired ticket must fail on time. |
+| **First completion wins** | One conditional write on the completion record stores the winning ticket's hash. It also refuses if the record is already completed another way, so the S6 recovery action can mark a learner complete by setting the status alone. Two tickets at once: one `recorded`, one `duplicate`. The same ticket twice: `recorded` both times, one grade post. | §5a. |
+| **Grade post** | Waits up to 5 seconds (`SURVEY_GRADE_WAIT_MS`) before answering Qualtrics. If the post is slower or fails, the record stays owed and the next launch's grade retry posts it. A launch with no grade service records the completion with grade state `none`. | Lambda freezes after it answers, and the Web Service step should not hang. |
+| **Completed on the landing page (S1)** | For every activity, read from the completion record, so it holds after a relaunch days later. Shows whether the grade was sent or is on its way. A finished activity or lifecycle test offers "Open the activity again" while its session is live. A survey shows no button. | §3.1, §5a. |
+| **No reset, no retry** | Deleting a completion record refuses a survey activity, and a retry is refused with 409. | §5a. |
+| **`/survey/done`** | Served by the backend as a static page (not cached). It reads and records nothing, and tries to close its tab. | §6: it must not mark completion. |
+| **Logs** | `SURVEY_STARTED` and `SURVEY_COMPLETED` carry hash prefixes of the ticket and the completion record, never the ticket or the learner key. A test checks every log line. | §5. |
+
+**Two older bugs fixed on the way:**
+- Saving an activity's pass thresholds in the admin app replaced its whole module config, which erased its activity kind and simulator assignment.
+- The grade-retry log line carried the learner key in its session field. It now carries a hash reference.
+
+**Not built yet:** S6 (admin "mark complete"), the end-to-end test in S7 (the setup guide is `docs/qualtrics-survey-setup.md`), and S8.

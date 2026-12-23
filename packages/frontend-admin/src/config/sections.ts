@@ -24,6 +24,7 @@ export const SECTIONS: Section[] = [
     links: [
       { label: 'Modules',                  to: '/author/recipes'  },
       { label: 'New module — AI-assisted', to: '/author/generate' },
+      { label: 'Surveys',                  to: '/author/surveys'  },
     ],
   },
   {
