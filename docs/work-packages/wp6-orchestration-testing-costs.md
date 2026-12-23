@@ -207,7 +207,7 @@ The scripted student needs replies of realistic length. Use three scripts, short
 
 ## 6. Part D: realistic test runs and ongoing testing
 
-**A faster way to test the structure.** The real activity takes too long to test the launch, the landing page, the new tab and grade return. Use the **lifecycle test activity** for those (`docs/lifecycle-test-activity.md`): a placeholder page with four buttons (passed, completed but not passed, in progress, reset). It is off unless the function has `TEST_ACTIVITY=on`, and Kent switches it on and points Canvas at it. Realistic runs below still use the real activity.
+**A faster way to test the structure.** The real activity takes too long to test the launch, the landing page, the new tab and grade return. Use the **lifecycle test activity** for those (`docs/lifecycle-test-activity.md`): a placeholder page with four buttons (passed, completed but not passed, in progress, reset). It works only in a test course (`CAP_MODE=test`, or a course an admin marks; `docs/decisions/2026-12-test-mode.md`), and Kent points Canvas at it. Realistic runs below still use the real activity.
 
 **What a "realistic run" is.** A person plays a made-up student from the Canvas click to the end of the conversation, with the cost capture on, and writes down what happened.
 

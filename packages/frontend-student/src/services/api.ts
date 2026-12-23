@@ -56,6 +56,8 @@ export interface LandingStatus {
   grade?: 'posted' | 'pending' | 'none';
   /** Completed only: whether the button may open the activity again. */
   canOpen?: boolean;
+  /** Launched in a test course (docs/decisions/2026-12-test-mode.md): show the test banner. */
+  testMode?: boolean;
 }
 
 /** Thrown for a 4xx/5xx; `code` is the server's error code when it sent one. */
@@ -81,6 +83,8 @@ export const api = {
     /** Landing-page status for the token's own session. Always answers normally, even
      *  when the session has ended, so polling it never sends the page anywhere. */
     status:           ()                     => request<LandingStatus>('GET', '/session/status'),
+    /** Test courses only: remove this learner's sessions, completion and simulator documents. */
+    startOver:        ()                     => request<{ ok: true }>('POST', '/session/start-over'),
     submitCheckin:    (id: string, responses: any) => request<any>('POST', `/session/${id}/checkin`, { responses }),
     verifySap:        (id: string)           => request<any>('POST', `/session/${id}/verify-sap`),
     verifyStatus:     (id: string)           => request<any>('GET',  `/session/${id}/verify-status`),
@@ -96,7 +100,7 @@ export const api = {
     turn:             (messages: any[])      => request<{ response: string }>('POST', '/assessment/turn', { messages }),
     evaluate:         (transcript: any[])    => request<{ evaluation: any }>('POST', '/assessment/evaluate', { transcript }),
   },
-  /** The lifecycle test activity (server needs TEST_ACTIVITY=on). Acts on the token's own session. */
+  /** The lifecycle test activity (test courses only). Acts on the token's own session. */
   testActivity: {
     act: (action: string) => request<{
       ok: true; action: string; score?: number; gradePosted?: boolean; simulated?: boolean;

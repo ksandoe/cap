@@ -22,7 +22,8 @@ import { createSession }        from '../services/orchestrator/orchestratorServi
 import { LOCAL_DEMO_MODULE_ID } from '../db/localStore';
 import { recipeDb }             from '../db/recipeDb';
 import { logger }               from '../services/eventLogger';
-import { EVENTS }               from '@cap/shared';
+import { EVENTS, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
+import { serverMode }           from '../config/capMode';
 
 export const devRouter = asyncRouter();
 
@@ -33,9 +34,13 @@ const PERSONAS: Record<string, string> = {
   casey: 'dev-casey',
 };
 
+/** The launchpad has no Canvas course, so the server's mode decides whether the lifecycle test
+ *  activity is offered (docs/decisions/2026-12-test-mode.md). */
+export const launchpadModules = <M extends { moduleId: string }>(modules: M[]): M[] =>
+  modules.filter(m => serverMode() === 'test' || m.moduleId !== TEST_LIFECYCLE_MODULE_ID);
+
 devRouter.get('/modules', async (_req: Request, res: Response) => {
-  const modules = await recipeDb.listActiveModules();
-  res.json({ modules });
+  res.json({ modules: launchpadModules(await recipeDb.listActiveModules()) });
 });
 
 devRouter.get('/launch', async (req: Request, res: Response) => {

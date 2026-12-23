@@ -23,6 +23,8 @@ export interface SessionTokenPayload {
   moduleId:    string;
   currentPhase: number;
   canvasUuid?: string;   // IIO PRD §3.4 — used for resume/retry lookups
+  /** Launched in a test course (docs/decisions/2026-12-test-mode.md). Absent means production. */
+  testMode?: boolean;
 }
 
 export async function issueSessionToken(payload: SessionTokenPayload): Promise<string> {

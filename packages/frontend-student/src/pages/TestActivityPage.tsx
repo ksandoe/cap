@@ -7,7 +7,7 @@
  * If the grade post fails, the tab stays open and shows why (step, HTTP status, the start of
  * Canvas's answer, all redacted by the server) with "Post the grade again", so a fix can be
  * tried without launching again.
- * It exists only on a server with TEST_ACTIVITY=on; elsewhere the server refuses the call
+ * It works only in a test course (CAP_MODE=test or a marked course); elsewhere the server refuses the call
  * and this page says so. See docs/lifecycle-test-activity.md.
  */
 import { useState } from 'react';
@@ -85,7 +85,7 @@ export function TestActivityPage() {
     } catch (err) {
       const e = describe(err);
       setProblem(e.code === 'TEST_ACTIVITY_DISABLED'
-        ? 'The lifecycle test activity is switched off on this server (TEST_ACTIVITY is not "on").'
+        ? 'The lifecycle test activity works only in a test course (CAP_MODE=test, or a course an admin has marked as a test course).'
         : e.message);
     } finally {
       setBusy(null);

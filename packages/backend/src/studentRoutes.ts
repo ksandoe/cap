@@ -12,19 +12,21 @@ import { assessmentRouter } from './routes/assessment';
 import { simRouter }        from './routes/sim';
 import { testActivityRouter } from './routes/testActivity';
 import { surveyRouter }     from './routes/survey';
-import { isTestActivityEnabled } from './config/testActivity';
+import { serverMode, capModeUnrecognised } from './config/capMode';
 import { logger }           from './services/eventLogger';
 import { toolJwksHandler }   from './services/lti/toolKey';
 import { EVENTS }           from '@cap/shared';
 import { authMiddleware }   from './middleware/auth';
 
 export function mountStudentRoutes(app: express.Express): void {
-  // The lifecycle test activity (docs/lifecycle-test-activity.md) is off unless TEST_ACTIVITY=on.
-  // Say so in the log at every start while it is on, so it is never left on unnoticed.
-  if (isTestActivityEnabled()) {
-    logger.warn(EVENTS.TEST_ACTIVITY_ENABLED, {
-      message: 'TEST_ACTIVITY is on: the lifecycle test activity can be launched and can post test grades. Switch it off when testing is done.',
+  // CAP_MODE=test makes every course a test course (docs/decisions/2026-12-test-mode.md). Say so
+  // in the log at every start, so a server is never left in test mode unnoticed.
+  if (serverMode() === 'test') {
+    logger.warn(EVENTS.CAP_MODE_TEST, {
+      message: 'CAP_MODE=test: every course is a test course. Anyone may map assignments, the lifecycle test activity works, and testers can start over. Never use on a server with real courses.',
     });
+  } else if (capModeUnrecognised()) {
+    logger.warn(EVENTS.CAP_MODE_UNRECOGNISED, { message: 'CAP_MODE is neither "test" nor "production": production rules apply.' });
   }
 
   // ── Public ────────────────────────────────────────────────────────────────

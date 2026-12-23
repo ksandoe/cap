@@ -32,7 +32,7 @@ An unmapped assignment shows, inside the Canvas frame: "Set up this assignment โ
 - Only a published activity can be chosen. If someone else mapped the assignment meanwhile, the page says it is already set up and changes nothing. If another assignment in the course took the activity meanwhile, the picker returns with that message.
 - Titles from Canvas are HTML-escaped on the page (tested with a script tag).
 - Each choice is logged (`ACTIVITY_BINDING_CHANGED`: placement reference, from, to, `canvas-setup`); showing the page logs `LTI_LINK_SETUP_SHOWN` with the placement reference only.
-- **Not yet limited to instructors** (Kent: get it working first). Until the guard is added, **anyone** who opens an unmapped assignment, a student included, can choose its activity. The guard (Canvas's LTI role claim: instructor, TA or designer may choose; a student sees "not set up yet") **must be in place before real students** (pre-launch list row 48, ยง5 item 14).
+- **Who may choose** (built 2026-12-23, `docs/decisions/2026-12-test-mode.md`): in production only Canvas instructors, TAs, designers and administrators (the launch's LTI roles claim); a student sees "not set up yet" and gets no ticket. In a **test course** (`CAP_MODE=test`, or a course an admin marks) anyone may, so testers enrolled as students can map assignments. Until then anyone could choose (pre-launch list row 48).
 
 ## 4. Changing a mapping in the admin app
 
@@ -52,7 +52,7 @@ So the routine each term (course copies bring new resource link IDs, Kent 2026-1
 | Staff bind placements in the admin app | The first launch asks; the admin app only corrects | Kent's model (2026-12-22): no separate step at term start. |
 | No uniqueness rule | One assignment per activity per course, enforced by lock rows | Kent (2026-12-22). Two assignments opening one activity would split one activity's records across two gradebook columns. |
 | `LTI_DEFAULT_ACTIVITY_ID` removed | Removed | The setup page replaces it. |
-| Unbound launch shows "not set up yet" | Shows the setup page | Kent's model; the student-facing "not set up yet" comes with the role guard. |
+| Unbound launch shows "not set up yet" | Staff see the setup page; students see "not set up yet" (2026-12-23), except in a test course | Kent's model, then the role guard. |
 | Re-bind warns when completion records exist for the old activity | Re-binding to a different activity always asks for confirmation | Simpler and errs on the safe side; counting completions needs a scan. |
 
 ## 6. Deployment

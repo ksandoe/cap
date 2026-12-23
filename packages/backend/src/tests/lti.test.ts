@@ -19,7 +19,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { Server } from 'http';
-import { setPlatformEnv, startKeyServer, launch as signedLaunch, AUTH_URL, CLIENT, REDIRECT, HINT, CLAIM, SUB, type KeyServer } from './helpers/fakePlatform';
+import { setPlatformEnv, startKeyServer, launch as signedLaunch, AUTH_URL, CLIENT, REDIRECT, HINT, CLAIM, ROLE, SUB, type KeyServer } from './helpers/fakePlatform';
 import { bindPlacement } from './helpers/bindPlacement';
 
 process.env.USE_LOCAL_DB       = 'true';
@@ -182,7 +182,7 @@ describe('POST /lti/launch', () => {
   it('shows the setup page for an assignment that is not mapped yet, even with LTI_DEFAULT_ACTIVITY_ID set', async () => {
     process.env.LTI_DEFAULT_ACTIVITY_ID = 'sim-sales-process';   // no longer read
     try {
-      const r = await launch(undefined, { [CLAIM.resourceLink]: { id: 'not-mapped' } });
+      const r = await launch(undefined, { [CLAIM.resourceLink]: { id: 'not-mapped' }, [CLAIM.roles]: [ROLE.instructor] });
       expect(r.status).toBe(200);
       expect(await r.text()).toMatch(/Set up this assignment/);
     } finally { delete process.env.LTI_DEFAULT_ACTIVITY_ID; }

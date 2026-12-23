@@ -58,7 +58,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  process.env.TEST_ACTIVITY = 'on';
+  process.env.CAP_MODE = 'test';
   grade.post.mockReset().mockResolvedValue(undefined);
   badge.issue.mockReset().mockResolvedValue(undefined);
 });

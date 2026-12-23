@@ -18,7 +18,9 @@ import { EVENTS }            from '@cap/shared';
 import { randomBytes }       from 'crypto';
 import { issueLoginState, verifyLaunch, LaunchRefused } from './launchVerification';
 import { resolveActivity } from './activityBinding';
-import { issueSetupTicket, renderPicker } from './setupPage';
+import { issueSetupTicket, renderPicker, renderNotSetUp } from './setupPage';
+import { contextPart } from '../../db/bindingDb';
+import { isStaffLaunch, isTestCourse } from './testMode';
 
 // LTI claim names (IMS spec URIs) used by the launch handlers below.
 const CUSTOM_CLAIM             = 'https://purl.imsglobal.org/spec/lti/claim/custom';
@@ -188,10 +190,18 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
     // No name/email/roster claims are read.
     const custom = claims[CUSTOM_CLAIM] ?? {};
     const { moduleId, source, linkRef, platformKey, linkKey, titles } = await resolveActivity(claims, custom);
+    // Test course or production rules (docs/decisions/2026-12-test-mode.md).
+    const testMode = await isTestCourse(platformKey, contextPart(linkKey));
     if (!moduleId) {
-      // Not mapped yet (for example a new term's course copy): offer the activity picker.
-      logger.info(EVENTS.LTI_LINK_SETUP_SHOWN, { linkRef });
-      const t = { platformKey, linkKey, titles };
+      // Not mapped yet (for example a new term's course copy). In production only staff may
+      // choose; a student sees "not set up yet". In a test course anyone may choose.
+      if (!testMode && !isStaffLaunch(claims)) {
+        logger.info(EVENTS.LTI_LINK_SETUP_REFUSED, { linkRef });
+        res.send(renderNotSetUp());
+        return;
+      }
+      logger.info(EVENTS.LTI_LINK_SETUP_SHOWN, { linkRef, testMode });
+      const t = { platformKey, linkKey, titles, testMode };
       res.send(await renderPicker(await issueSetupTicket(t), t));
       return;
     }
@@ -205,9 +215,10 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
       lisResultSourcedId:claims['https://purl.imsglobal.org/spec/lti/claim/lis']?.result_sourcedid,
       returnUrl:         claims[LAUNCH_PRESENTATION_CLAIM]?.return_url,   // B5 "Return to Canvas"; server-side only
       moduleId,
+      testMode,
     };
 
-    logger.info(EVENTS.LTI_LAUNCH_VALIDATED, { moduleId: ltiContext.moduleId, activitySource: source, linkRef });
+    logger.info(EVENTS.LTI_LAUNCH_VALIDATED, { moduleId: ltiContext.moduleId, activitySource: source, linkRef, testMode });
 
     const { sessionToken, redirectPhase } = await createSession(ltiContext);
 

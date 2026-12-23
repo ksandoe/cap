@@ -50,6 +50,7 @@ const MATRIX: Record<string, Role[]> = {
   'GET /admin/surveys':                        ['author'],
   'POST /admin/surveys':                       ['author'],
   'POST /admin/bindings/unbind':               ['instructor'],
+  'POST /admin/test-courses':                  ['admin'],
   // de-identified evaluations
   'GET /admin/evaluations':                    ['instructor', 'researcher'],
   'GET /admin/evaluations/:id':                ['instructor', 'researcher'],
@@ -150,8 +151,9 @@ describe('the role matrix', () => {
   it('only ever names real roles, and never lists admin on instructor, researcher or author routes', () => {
     for (const [route, roles] of Object.entries(MATRIX)) {
       for (const r of roles) expect(ALL).toContain(r);
-      // The platform-only decision (2026-12-20): admin is on platform routes only.
-      const platform = /^(GET|PUT|DELETE|POST) \/admin\/(platform|accounts|sap-pool|audit-log|health|irb-config|grades)/.test(route);
+      // The platform-only decision (2026-12-20): admin is on platform routes only. Marking a test
+      // course (docs/decisions/2026-12-test-mode.md) is a platform setting.
+      const platform = /^(GET|PUT|DELETE|POST) \/admin\/(platform|accounts|sap-pool|audit-log|health|irb-config|grades|test-courses)/.test(route);
       expect(roles.includes('admin'), route).toBe(platform);
     }
   });

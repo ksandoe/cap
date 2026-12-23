@@ -18,7 +18,8 @@ import path from 'path';
 import { createHmac } from 'crypto';
 import { SignJWT } from 'jose';
 import type { Server } from 'http';
-import { setPlatformEnv, startKeyServer, launch as signedLaunch, CLAIM, PLATFORM, DEPLOYMENT, type KeyServer } from './helpers/fakePlatform';
+import { TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
+import { setPlatformEnv, startKeyServer, launch as signedLaunch, CLAIM, ROLE, PLATFORM, DEPLOYMENT, type KeyServer } from './helpers/fakePlatform';
 
 const SECRET = 'binding-test-secret';
 process.env.USE_LOCAL_DB       = 'true';
@@ -56,10 +57,11 @@ beforeAll(async () => {
 });
 afterAll(async () => { server?.close(); await ks?.close(); });
 
-/** A launch from one Canvas assignment. */
+/** A launch from one Canvas assignment, by an instructor unless `extra` says otherwise. */
 const placement = (link: string, ctx = 'course-A', extra: Record<string, unknown> = {}) => signedLaunch(base, ks, {
   [CLAIM.resourceLink]: { id: link, title: `Assignment ${link}` },
   [CLAIM.context]:      { id: ctx, title: `Course ${ctx}` },
+  [CLAIM.roles]:        [ROLE.instructor],
   ...extra,
 });
 
@@ -120,7 +122,8 @@ describe('an unmapped assignment', () => {
       const { html } = await picker('unmapped-1');
       expect(html).toMatch(/Set up this assignment/);
       expect(html).toMatch(/Assignment unmapped-1/);
-      for (const a of activities) expect(offered(html, a)).toBe(true);
+      // Outside a test course the lifecycle test activity is not offered (2026-12-test-mode).
+      for (const a of activities) expect(offered(html, a), a).toBe(a !== TEST_LIFECYCLE_MODULE_ID);
       expect(html).toMatch(/<form method="post" action="setup">/);
     });
     expect(logs).toMatch(/LTI_LINK_SETUP_SHOWN/);
@@ -140,6 +143,7 @@ describe('an unmapped assignment', () => {
     const r = await signedLaunch(base, ks, {
       [CLAIM.resourceLink]: { id: 'xss-link', title: '<script>alert(1)</script>' },
       [CLAIM.context]:      { id: 'course-X', title: 'A "quoted" & <b>bold</b> course' },
+      [CLAIM.roles]:        [ROLE.instructor],
     });
     const html = await r.text();
     expect(html).not.toMatch(/<script>alert/);

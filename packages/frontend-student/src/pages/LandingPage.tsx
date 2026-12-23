@@ -23,6 +23,8 @@
  *   - "Completed" comes from the durable completion record (WP7 S1), so it holds after the
  *     session is gone and on a relaunch. It says whether the grade reached Canvas, never a score.
  *   - A survey (WP7) gets survey wording, and once completed no button: one response each.
+ *   - In a test course (docs/decisions/2026-12-test-mode.md) a banner says so and offers
+ *     "Start over", which removes this learner's work on the activity so a test can be rerun.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
@@ -62,6 +64,9 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
   const [statusFailed, setStatusFailed] = useState(false);
   const [badToken, setBadToken]       = useState(false);
   const [opened, setOpened]           = useState(false);
+  const [restarted, setRestarted]     = useState(false);
+  const [restartError, setRestartError] = useState<string | null>(null);
+  const [restarting, setRestarting]   = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   // Hold the token in memory so the API client can send it. Nothing is stored.
@@ -154,8 +159,38 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
     : status?.status === 'in_progress' || status?.status === 'saved' ? 'Continue the activity'
     : status?.status === 'not_started' ? 'Start the activity' : 'Open the activity';
 
+  async function startOver() {
+    if (!window.confirm('Start over? This removes your work on this activity in CAP'
+      + (survey ? ', including your survey completion,' : '') + ' so you can test it again from the beginning. '
+      + "Canvas's gradebook keeps the old grade until a new one is sent.")) return;
+    setRestarting(true); setRestartError(null);
+    try { await api.session.startOver(); setRestarted(true); }
+    catch (e: any) { setRestartError(String(e?.message ?? e)); }
+    finally { setRestarting(false); }
+  }
+
+  if (restarted) return (
+    <div ref={rootRef} style={{ padding: '24px 28px 28px', maxWidth: 680, margin: '0 auto', fontFamily: 'system-ui, sans-serif' }}>
+      <h2 style={{ marginTop: 0 }}>{recipe?.moduleTitle ?? 'Your activity'}</h2>
+      <div role="status" className="notice">
+        <strong>Started over.</strong> Open this assignment from Canvas again (or reload the Canvas page) to begin
+        from the start. Canvas keeps the old grade until a new one is sent.
+      </div>
+    </div>
+  );
+
   return (
     <div ref={rootRef} style={{ padding: '24px 28px 28px', maxWidth: 680, margin: '0 auto', fontFamily: 'system-ui, sans-serif' }}>
+      {status?.testMode && (
+        <div style={{ background: '#fff4e0', border: '1px solid #f0d9a8', borderRadius: 6, padding: '8px 12px', marginBottom: 16, fontSize: 14, color: '#7a4b00' }}>
+          <strong>Test course.</strong> For testing only.{' '}
+          <button onClick={startOver} disabled={restarting}
+            style={{ marginLeft: 6, background: '#fff', color: '#7a4b00', border: '1px solid #e0c58e', borderRadius: 4, padding: '3px 10px', cursor: 'pointer', fontSize: 13 }}>
+            {restarting ? 'Starting over…' : 'Start over'}
+          </button>
+          {restartError && <div style={{ color: '#a33', marginTop: 6 }}>Could not start over: {restartError}</div>}
+        </div>
+      )}
       <h2 style={{ marginTop: 0 }}>{recipe?.moduleTitle ?? 'Your activity'}</h2>
       {recipe?.moduleDescription && (
         <p style={{ color: '#444', lineHeight: 1.6 }}>{recipe.moduleDescription}</p>

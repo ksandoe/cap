@@ -5,6 +5,7 @@
  *   GET  /admin/bindings          → every placement seen at a verified launch, bound or not
  *   POST /admin/bindings          → { platformKey, linkKey, activityId, confirm? } bind or re-bind
  *   POST /admin/bindings/unbind   → { platformKey, linkKey }
+ *   POST /admin/test-courses      → { platformKey, contextPart, on }  (admin role)
  *
  * Instructor role. Only placements already seen can be bound (the row must exist), and only to
  * an active activity that no other assignment in the same course uses. Changing an existing
@@ -13,7 +14,9 @@
  * on the page an unmapped launch shows (services/lti/setupPage.ts).
  */
 import { Request, Response } from 'express';
+import { createHash } from 'crypto';
 import { bindingDb } from '../../db/bindingDb';
+import { serverMode } from '../../config/capMode';
 import { recipeDb } from '../../db/recipeDb';
 import { logger } from '../eventLogger';
 import { EVENTS } from '@cap/shared';
@@ -27,7 +30,9 @@ const actor = (req: Request) => ((req.session as any)?.email as string) ?? 'unkn
 const keyOk = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1000 && v.includes('|');
 
 export async function listBindingsHandler(_req: Request, res: Response): Promise<void> {
-  const [rows, modules] = await Promise.all([bindingDb.list(), recipeDb.listActiveModules()]);
+  const [rows, modules, testCourses] = await Promise.all([
+    bindingDb.list(), recipeDb.listActiveModules(), bindingDb.listTestCourses(),
+  ]);
   const titles = new Map(modules.map(m => [m.moduleId, m.moduleTitle]));
   const bindings = rows
     .map(r => ({
@@ -43,7 +48,33 @@ export async function listBindingsHandler(_req: Request, res: Response): Promise
       boundBy:           r.boundBy ?? null,
     }))
     .sort((a, b) => String(b.lastSeenAt ?? '').localeCompare(String(a.lastSeenAt ?? '')));
-  res.json({ bindings, activities: modules });
+  res.json({
+    bindings, activities: modules,
+    // Test mode (docs/decisions/2026-12-test-mode.md): CAP_MODE=test makes every course a test course.
+    serverMode: serverMode(),
+    testCourses: testCourses.map(t => ({
+      platformKey: t.platformKey, contextPart: t.linkKey.slice('#test|'.length),
+      setAt: t.setAt ?? null, setBy: t.setBy ?? null,
+    })),
+  });
+}
+
+/** A short, non-reversible reference to a course, for log lines. */
+const courseRef = (platformKey: string, contextPart: string) =>
+  createHash('sha256').update(`${platformKey}\n${contextPart}`).digest('hex').slice(0, 12);
+
+/** Admin only: mark a course as a test course, or remove the mark. Only courses CAP has seen. */
+export async function setTestCourseHandler(req: Request, res: Response): Promise<void> {
+  const { platformKey, contextPart, on } = req.body ?? {};
+  if (!keyOk(platformKey) || typeof contextPart !== 'string' || !contextPart || contextPart.length > 500
+      || contextPart.includes('|') || contextPart.startsWith('#') || typeof on !== 'boolean')
+    return bad(res, 400, 'BAD_REQUEST', 'Choose a course from the list.');
+  const placements = await bindingDb.listForContext(platformKey, contextPart);
+  if (!placements.length) return bad(res, 404, 'NOT_FOUND', 'CAP has not seen a launch from that course yet.');
+  await bindingDb.setTestCourse(platformKey, contextPart, on, actor(req), new Date().toISOString(),
+    placements.find(p => p.contextTitle)?.contextTitle);
+  logger.info(EVENTS.TEST_COURSE_CHANGED, { courseRef: courseRef(platformKey, contextPart), on, by: actor(req) });
+  res.json({ ok: true });
 }
 
 export async function bindHandler(req: Request, res: Response): Promise<void> {

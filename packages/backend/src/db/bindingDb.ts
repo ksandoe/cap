@@ -6,18 +6,20 @@
  * (each part URI-encoded, so a "|" inside an identifier cannot make two keys collide, and no
  * key from a launch can start with "#").
  *
- * Two kinds of row share the table:
+ * Three kinds of row share the table:
  *   - a PLACEMENT row per Canvas assignment seen at a verified launch: titles, times, and once
  *     bound, the activity;
  *   - a LOCK row per (course, activity) that is bound, linkKey = "#activity|<context>|<activity>",
  *     holding the placement that has it. Locks make "one assignment per activity in a course"
  *     hold even when two people choose at once: a bind writes the placement and its lock in one
- *     transaction, and the lock's condition refuses a second holder.
+ *     transaction, and the lock's condition refuses a second holder;
+ *   - a TEST COURSE row per course an admin has marked as a test course, linkKey =
+ *     "#test|<context>" (docs/decisions/2026-12-test-mode.md). Absent means production rules.
  *
  * Rows hold no learner data. Table DYNAMODB_TABLE_ACTIVITY_BINDINGS (default
  * cap-activity-bindings). When USE_LOCAL_DB=true this delegates to localStore.ts.
  */
-import { GetCommand, UpdateCommand, QueryCommand, ScanCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, UpdateCommand, QueryCommand, ScanCommand, TransactWriteCommand, PutCommand, DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import { makeDocClient } from './ddbClient';
 import { USE_LOCAL_DB } from '../config/env';
 import { localBindingDb } from './localStore';
@@ -50,6 +52,15 @@ export interface BindOptions {
   titles?: Titles;
 }
 
+export interface TestCourse {
+  platformKey: string;
+  linkKey: string;          // "#test|<context>"
+  testCourse: true;
+  contextTitle?: string;
+  setAt: string;
+  setBy: string;
+}
+
 export interface BindingStore {
   get(platformKey: string, linkKey: string): Promise<ActivityBinding | null>;
   /** Record (or refresh) a placement seen at launch without a binding. Never touches activityId. */
@@ -61,13 +72,21 @@ export interface BindingStore {
   list(): Promise<ActivityBinding[]>;
   /** Placements in one course (same platform and context), never locks. */
   listForContext(platformKey: string, contextPart: string): Promise<ActivityBinding[]>;
+  /** The course's test-course row, or null (production rules). */
+  getTestCourse(platformKey: string, contextPart: string): Promise<TestCourse | null>;
+  /** Mark a course as a test course (on) or remove the mark (off). */
+  setTestCourse(platformKey: string, contextPart: string, on: boolean, by: string, now: string, contextTitle?: string): Promise<void>;
+  listTestCourses(): Promise<TestCourse[]>;
 }
 
 export const LOCK_PREFIX = '#activity|';
 export const contextPart = (linkKey: string) => linkKey.split('|')[0];
 export const lockKey = (linkKey: string, activityId: string) =>
   `${LOCK_PREFIX}${contextPart(linkKey)}|${encodeURIComponent(activityId)}`;
+/** Any row that is not a placement (locks and test-course marks). */
 export const isLock = (r: { linkKey: string }) => r.linkKey.startsWith('#');
+export const TEST_COURSE_PREFIX = '#test|';
+export const testCourseKey = (contextPart: string) => `${TEST_COURSE_PREFIX}${contextPart}`;
 
 const ddb   = makeDocClient();
 const TABLE = process.env.DYNAMODB_TABLE_ACTIVITY_BINDINGS ?? 'cap-activity-bindings';
@@ -186,6 +205,37 @@ const ddbBindingDb: BindingStore = {
         ExpressionAttributeValues: { ':p': platformKey, ':c': `${ctx}|` },
       }));
       items.push(...((r.Items ?? []) as ActivityBinding[]));
+      start = r.LastEvaluatedKey;
+    } while (start);
+    return items;
+  },
+
+  async getTestCourse(platformKey, ctx) {
+    const r = await ddb.send(new GetCommand({ TableName: TABLE, Key: { platformKey, linkKey: testCourseKey(ctx) } }));
+    return r.Item?.testCourse === true ? (r.Item as TestCourse) : null;
+  },
+
+  async setTestCourse(platformKey, ctx, on, by, now, contextTitle) {
+    if (!on) {
+      await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { platformKey, linkKey: testCourseKey(ctx) } }));
+      return;
+    }
+    await ddb.send(new PutCommand({ TableName: TABLE, Item: {
+      platformKey, linkKey: testCourseKey(ctx), testCourse: true, setAt: now, setBy: by,
+      ...(contextTitle ? { contextTitle } : {}),
+    } }));
+  },
+
+  async listTestCourses() {
+    const items: TestCourse[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const r = await ddb.send(new ScanCommand({
+        TableName: TABLE, ExclusiveStartKey: start,
+        FilterExpression: 'begins_with(linkKey, :t) AND testCourse = :y',
+        ExpressionAttributeValues: { ':t': TEST_COURSE_PREFIX, ':y': true },
+      }));
+      items.push(...((r.Items ?? []) as TestCourse[]));
       start = r.LastEvaluatedKey;
     } while (start);
     return items;

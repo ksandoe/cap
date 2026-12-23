@@ -280,10 +280,13 @@ export async function listPendingGrades(): Promise<Record<string, unknown>[]> {
  * Remove one record. Used only by the lifecycle test activity's reset, so a test can start
  * from nothing; real records are never deleted by any route.
  */
-export async function deleteCompletion(learnerKey: string, activityId: string): Promise<void> {
+export async function deleteCompletion(
+  learnerKey: string, activityId: string, opts: { startOver?: boolean } = {},
+): Promise<void> {
   // A survey's record is never deleted: deleting it would reopen the survey to a retake and
-  // break "one counted response per student" (WP7 §5a). Refused whatever the caller.
-  if ((await moduleConfigDb.getConfig(activityId)).activityKind === 'survey') {
+  // break "one counted response per student" (WP7 §5a). The only exception is a tester's
+  // "Start over" in a test course (startOverService.ts, which checks the course first).
+  if (!opts.startOver && (await moduleConfigDb.getConfig(activityId)).activityKind === 'survey') {
     logger.warn(EVENTS.COMPLETION_DELETE_REFUSED, { recordRef: recordRef(learnerKey, activityId), reason: 'survey' });
     return;
   }
