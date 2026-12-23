@@ -23,8 +23,12 @@ import dotenv from 'dotenv';
 const rootEnv    = path.resolve(__dirname, '../../../../.env');
 const packageEnv = path.resolve(__dirname, '../../.env');
 
-dotenv.config({ path: rootEnv });
-dotenv.config({ path: packageEnv });
+// Tests never read the local .env files: a developer's real keys or live modes there would
+// make tests call real services (and pay for them). Tests run as they do in CI, which has none.
+if (!process.env.VITEST) {
+  dotenv.config({ path: rootEnv });
+  dotenv.config({ path: packageEnv });
+}
 
 /** True when running against the local JSON-file store instead of DynamoDB. */
 export const USE_LOCAL_DB = process.env.USE_LOCAL_DB === 'true';
