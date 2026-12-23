@@ -4,10 +4,15 @@
  * Canvas sends no activity name in a launch, only an identifier for the placement (the
  * "resource link"). A placement appears here after its first launch, with the course and
  * assignment titles Canvas sent; staff choose the activity it opens. Until then the launch shows
- * students a "not set up yet" page (or, while LTI_DEFAULT_ACTIVITY_ID is set, the default).
+ * students a "not set up yet" page.
+ *
+ * Test courses (docs/decisions/2026-12-test-mode.md): admins can mark a course as a test course,
+ * where anyone may map assignments, the lifecycle test activity is offered and testers can start
+ * over. With CAP_MODE=test on the server every course is a test course.
  */
 import { useEffect, useState } from 'react';
 import { adminApi } from '../../services/api';
+import { useAuthStore } from '../../store/authStore';
 
 interface Row {
   platformKey: string; linkKey: string;
@@ -17,6 +22,7 @@ interface Row {
   boundAt: string | null; boundBy: string | null;
 }
 interface Activity { moduleId: string; moduleTitle: string }
+interface Course { platformKey: string; contextPart: string; title: string | null; test: boolean; setBy: string | null }
 
 const cell: React.CSSProperties = { padding: '8px 10px', borderBottom: '1px solid #e5e5e5', fontSize: 14, verticalAlign: 'middle' };
 const head: React.CSSProperties = { ...cell, fontWeight: 600, color: '#333', textAlign: 'left', background: '#f6f8f6' };
@@ -24,6 +30,7 @@ const btn: React.CSSProperties  = { border: 'none', borderRadius: 4, padding: '6
 
 const when = (iso: string | null) => iso ? new Date(iso).toLocaleString() : '—';
 const rowKey = (r: Row) => `${r.platformKey}\n${r.linkKey}`;
+const courseKey = (platformKey: string, contextPart: string) => `${platformKey}\n${contextPart}`;
 
 export function AssignmentsPage() {
   const [rows, setRows]             = useState<Row[]>([]);
@@ -33,12 +40,25 @@ export function AssignmentsPage() {
   const [error, setError]           = useState<string | null>(null);
   const [note, setNote]             = useState<string | null>(null);
   const [loaded, setLoaded]         = useState(false);
+  const [mode, setMode]             = useState<'test' | 'production'>('production');
+  const [courses, setCourses]       = useState<Course[]>([]);
+  const isAdmin = useAuthStore(s => s.roles.includes('admin'));
 
   async function load() {
     try {
       const r = await adminApi.admin.bindings.list();
       setRows(r.bindings);
       setActivities(r.activities);
+      setMode(r.serverMode);
+      const marked = new Map(r.testCourses.map(t => [courseKey(t.platformKey, t.contextPart), t]));
+      const seen = new Map<string, Course>();
+      for (const b of r.bindings as Row[]) {
+        const ctx = b.linkKey.split('|')[0];
+        const k = courseKey(b.platformKey, ctx);
+        if (!seen.has(k)) seen.set(k, { platformKey: b.platformKey, contextPart: ctx, title: b.contextTitle,
+                                       test: marked.has(k), setBy: marked.get(k)?.setBy ?? null });
+      }
+      setCourses([...seen.values()]);
       setChoice(Object.fromEntries(r.bindings.map((b: Row) => [rowKey(b), b.activityId ?? ''])));
     } catch (e: any) { setError(said(e)); }
     finally { setLoaded(true); }
@@ -82,6 +102,24 @@ export function AssignmentsPage() {
     finally { setBusy(null); }
   }
 
+  async function markCourse(c: Course, on: boolean) {
+    const name = c.title ?? 'this course';
+    const ask = on
+      ? `Make "${name}" a test course? Anyone who launches its assignments, students included, can choose `
+        + 'their activities, the lifecycle test activity is offered, and testers can start any activity over, '
+        + 'surveys included. Never do this for a course with real students.'
+      : `Remove the test mark from "${name}"? Production rules apply from each person's next launch.`;
+    if (!window.confirm(ask)) return;
+    const k = courseKey(c.platformKey, c.contextPart);
+    setBusy(k); setError(null); setNote(null);
+    try {
+      await adminApi.admin.bindings.testCourse({ platformKey: c.platformKey, contextPart: c.contextPart, on });
+      setNote(on ? `"${name}" is now a test course.` : `"${name}" follows production rules again.`);
+      await load();
+    } catch (e: any) { setError(said(e)); }
+    finally { setBusy(null); }
+  }
+
   return (
     <div style={{ maxWidth: 1100 }}>
       <h2 style={{ color: '#1e6b34' }}>Canvas assignments</h2>
@@ -93,6 +131,52 @@ export function AssignmentsPage() {
 
       {error && <p style={{ color: '#a33' }}>{error}</p>}
       {note  && <p style={{ color: '#1e6b34' }}>{note}</p>}
+
+      {loaded && mode === 'test' && (
+        <p style={{ fontSize: 14, color: '#7a4b00', background: '#fff4e0', border: '1px solid #f0d9a8', borderRadius: 6, padding: '10px 14px' }}>
+          <strong>This server is in test mode</strong> (CAP_MODE=test): every course on it is a test course.
+          Anyone may map assignments, the lifecycle test activity is offered, and testers can start over.
+          Never use it for real students.
+        </p>
+      )}
+
+      {courses.length > 0 && (
+        <>
+          <h3 style={{ fontSize: 16, color: '#333', marginBottom: 4 }}>Courses</h3>
+          <p style={{ color: '#666', fontSize: 13, marginTop: 0 }}>
+            In a test course anyone may map assignments, the lifecycle test activity is offered, and testers can
+            start an activity over. Elsewhere only Canvas instructors, TAs and designers may map an assignment.
+            {!isAdmin && ' Only admins can change this.'}
+          </p>
+          <table style={{ borderCollapse: 'collapse', width: '100%', marginBottom: 24 }}>
+            <tbody>
+              {courses.map(c => {
+                const k = courseKey(c.platformKey, c.contextPart);
+                const test = mode === 'test' || c.test;
+                return (
+                  <tr key={k} style={{ background: test ? '#fff4e0' : undefined }}>
+                    <td style={cell}>{c.title ?? <em style={{ color: '#888' }}>untitled</em>}</td>
+                    <td style={cell}>
+                      {test ? <strong style={{ color: '#7a4b00' }}>Test course</strong> : 'Production rules'}
+                      {c.test && c.setBy && <div style={{ fontSize: 12, color: '#888' }}>marked by {c.setBy}</div>}
+                    </td>
+                    <td style={{ ...cell, whiteSpace: 'nowrap', textAlign: 'right' }}>
+                      {isAdmin && (
+                        <button onClick={() => markCourse(c, !c.test)} disabled={busy === k}
+                          style={{ ...btn, background: '#fff', color: c.test ? '#a33' : '#7a4b00',
+                                   border: `1px solid ${c.test ? '#e0c0c0' : '#f0d9a8'}` }}>
+                          {c.test ? 'Remove test mark' : 'Make test course'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <h3 style={{ fontSize: 16, color: '#333', marginBottom: 8 }}>Assignments</h3>
+        </>
+      )}
 
       {loaded && rows.length === 0 && !error && (
         <p style={{ fontSize: 14, color: '#555', background: '#f4faf6', border: '1px solid #dfe7e0', borderRadius: 6, padding: '10px 14px' }}>

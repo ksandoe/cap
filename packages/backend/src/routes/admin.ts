@@ -107,6 +107,8 @@ adminRouter.post('/module-config',               requireRole(['instructor']), ad
 adminRouter.get( '/bindings',                    requireRole(['instructor']), bindings.listBindingsHandler);
 adminRouter.post('/bindings',                    requireRole(['instructor']), bindings.bindHandler);
 adminRouter.post('/bindings/unbind',             requireRole(['instructor']), bindings.unbindHandler);
+// Test courses (docs/decisions/2026-12-test-mode.md): loosens the rules for a course, so admins only
+adminRouter.post('/test-courses',                requireRole(['admin']), bindings.setTestCourseHandler);
 // Survey activities (WP7 S2): authors create activities
 adminRouter.get( '/surveys',                     requireRole(['author']), surveys.listSurveys);
 adminRouter.post('/surveys',                     requireRole(['author']), surveys.saveSurvey);

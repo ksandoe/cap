@@ -2,7 +2,9 @@
  * testActivity.test.ts — The lifecycle test activity (docs/lifecycle-test-activity.md).
  *
  * Guarantees:
- *   1. It is OFF unless TEST_ACTIVITY=on: the module cannot be launched and the route refuses.
+ *   1. It works only in a test course (here: CAP_MODE=test, the server-wide switch; per-course
+ *      marks are tested in testMode.test.ts): elsewhere the module cannot be launched and the
+ *      route refuses.
  *   2. Its buttons work only on a session of the test module. A real activity's session gets
  *      a 403 and is left untouched, so a button can never mark real work complete. This holds
  *      even when the token CLAIMS the test module but the stored session is a real one.
@@ -70,7 +72,7 @@ beforeAll(async () => {
 afterAll(() => { server?.close(); });
 
 beforeEach(() => {
-  process.env.TEST_ACTIVITY = 'on';
+  process.env.CAP_MODE = 'test';
   grade.post.mockReset().mockResolvedValue(undefined);
   badge.issue.mockReset().mockResolvedValue(undefined);
 });
@@ -98,16 +100,16 @@ const landing = async (token: string) =>
   (await (await fetch(`${base}/session/status`, { headers: { Authorization: `Bearer ${token}` } })).json() as any).status;
 
 describe('the switch', () => {
-  it('refuses to launch the test module when TEST_ACTIVITY is not "on"', async () => {
-    for (const value of [undefined, '', 'off', 'true', '1']) {
-      if (value === undefined) delete process.env.TEST_ACTIVITY; else process.env.TEST_ACTIVITY = value;
-      await expect(launch(TEST_MODULE), `TEST_ACTIVITY=${value}`).rejects.toThrow(/TEST_ACTIVITY_DISABLED/);
+  it('refuses to launch the test module outside a test course', async () => {
+    for (const value of [undefined, '', 'production', 'on', 'true', '1']) {
+      if (value === undefined) delete process.env.CAP_MODE; else process.env.CAP_MODE = value;
+      await expect(launch(TEST_MODULE), `CAP_MODE=${value}`).rejects.toThrow(/TEST_ACTIVITY_DISABLED/);
     }
   });
 
-  it('refuses every action when it is off, even with a valid token', async () => {
-    const real = await launch(REAL_MODULE);                     // any valid token will do
-    delete process.env.TEST_ACTIVITY;
+  it('refuses every action on a token from outside a test course, even a valid one', async () => {
+    delete process.env.CAP_MODE;
+    const real = await launch(REAL_MODULE);                     // a valid token, issued in production
     for (const action of ['pass', 'fail', 'in-progress', 'reset', 'repost']) {
       const r = await act(action, real.token);
       expect(r.status, action).toBe(403);
@@ -118,14 +120,14 @@ describe('the switch', () => {
 
   it('refuses to resume an old test session once it is off', async () => {
     const t = await launch(TEST_MODULE, 'ta-resume');
-    delete process.env.TEST_ACTIVITY;
+    delete process.env.CAP_MODE;
     await expect(launch(TEST_MODULE, 'ta-resume')).rejects.toThrow(/TEST_ACTIVITY_DISABLED/);
-    process.env.TEST_ACTIVITY = 'on';
+    process.env.CAP_MODE = 'test';
     await act('reset', t.token);
   });
 
-  it('accepts "on" in any letter case', async () => {
-    process.env.TEST_ACTIVITY = 'ON';
+  it('accepts "test" in any letter case, with spaces around it', async () => {
+    process.env.CAP_MODE = ' TEST ';
     const t = await launch(TEST_MODULE);
     expect((await act('reset', t.token)).status).toBe(200);
   });
@@ -275,11 +277,14 @@ describe('the route', () => {
     expect(await api.sessionDb.getSession(t.id)).toBeTruthy();
   });
 
-  it('is hidden from the launchpad module list unless the switch is on', async () => {
-    const { listModules } = await import('../db/localStore');
-    expect(listModules().map(m => m.moduleId)).toContain(TEST_MODULE);
-    delete process.env.TEST_ACTIVITY;
-    expect(listModules().map(m => m.moduleId)).not.toContain(TEST_MODULE);
+  it('is hidden from the launchpad module list unless the server is in test mode', async () => {
+    const { launchpadModules } = await import('../routes/dev');
+    const { recipeDb } = await import('../db/recipeDb');
+    const ids = async () => launchpadModules(await recipeDb.listActiveModules()).map(m => m.moduleId);
+    expect(await ids()).toContain(TEST_MODULE);
+    delete process.env.CAP_MODE;
+    expect(await ids()).not.toContain(TEST_MODULE);
+    process.env.CAP_MODE = 'test';
   });
 });
 

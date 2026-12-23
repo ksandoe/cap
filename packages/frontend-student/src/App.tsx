@@ -5,7 +5,7 @@
  * /landing — the page inside a Canvas assignment frame: status and a button that
  *            opens the activity in a new tab (passes straight on when not framed)
  * /wizard  — four-phase wizard (protected, requires session token)
- * /test-activity — placeholder for the lifecycle test activity (server TEST_ACTIVITY=on)
+ * /test-activity — placeholder for the lifecycle test activity (test courses only)
  * /survey-start — a survey activity: gets a ticket and goes on to the survey (WP7)
  * /exit    — where leaving the activity ends up (saved, finished, session ended)
  * /        — fallback / error state

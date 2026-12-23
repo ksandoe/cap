@@ -4,7 +4,7 @@
  *
  * The test activity stands in for the real one so the launch, the landing page, the new tab
  * and grade return can be tried in minutes. Safety rules, each tested:
- *   - It works only where TEST_ACTIVITY=on (the router refuses otherwise).
+ *   - It works only on a token issued in a test course (the router refuses otherwise).
  *   - It works only on a session of the test module. A real activity's session gets a 403, so
  *     these buttons can never mark real work complete.
  *   - The session is the one in the signed token, never one named in the address.

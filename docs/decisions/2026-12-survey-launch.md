@@ -54,7 +54,7 @@ Two finished responses from one student could hold contradictory consent answers
 | `/survey/resolve` | For a learner who has completed: `already_completed`, no learner key. Qualtrics ends before the consent question. This catches a tab left open from earlier. |
 | `/survey/complete` | First completion wins, by a conditional write, so two tabs cannot both succeed. Others get `duplicate` and post nothing. |
 | Research rule | The response that counts is the one with `capStatus = recorded`. There is exactly one per learner key. A `duplicate` response is excluded even if finished. |
-| No reset | The lifecycle test's reset never applies to a survey activity. The admin recovery action (S6) only adds a completion, never removes one. |
+| No reset | The lifecycle test's reset never applies to a survey activity. The admin recovery action (S6) only adds a completion, never removes one. The one exception is **Start over in a test course** (`docs/decisions/2026-12-test-mode.md`), for testers only; no real course may be a test course. |
 
 **What remains possible, and why it is accepted:** a student who opens two tabs before finishing either can answer twice. The second response is marked `duplicate` and excluded, so the data holds no contradiction. Stopping the second tab *before* the consent question would need a claim step there, which would lock out a student who closed the tab just after it and never completed.
 

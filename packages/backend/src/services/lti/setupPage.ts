@@ -9,7 +9,11 @@
  * the activity. The ticket holds Canvas placement identifiers and titles only, never the
  * person's subject or anything about them.
  *
- * Not yet limited to instructors (Kent, 2026-12-22: get it working first, then add the guard).
+ * Who may choose (docs/decisions/2026-12-test-mode.md): in a test course anyone who launches;
+ * elsewhere only Canvas instructors, TAs, designers and administrators (testMode.ts). Everyone
+ * else sees "not set up yet" and gets no ticket, so holding a ticket means the launch was allowed.
+ * The ticket also records whether the course was a test course, which decides whether the
+ * lifecycle test activity is offered.
  */
 import { createHmac, randomUUID } from 'crypto';
 import { SignJWT, jwtVerify } from 'jose';
@@ -18,7 +22,7 @@ import { requireSecret } from '../../config/secrets';
 import { bindingDb, contextPart, type Titles } from '../../db/bindingDb';
 import { recipeDb } from '../../db/recipeDb';
 import { logger } from '../eventLogger';
-import { EVENTS } from '@cap/shared';
+import { EVENTS, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import { linkRef } from './activityBinding';
 
 export const SETUP_TTL_SECONDS = 1800;
@@ -26,10 +30,10 @@ const AUD = 'cap-lti-setup';
 
 const setupKey = () => createHmac('sha256', requireSecret('SESSION_JWT_SECRET')).update('cap-lti-setup-v1').digest();
 
-export interface SetupTicket { platformKey: string; linkKey: string; titles: Titles }
+export interface SetupTicket { platformKey: string; linkKey: string; titles: Titles; testMode: boolean }
 
 export async function issueSetupTicket(t: SetupTicket): Promise<string> {
-  return new SignJWT({ pk: t.platformKey, lk: t.linkKey, ct: t.titles.contextTitle, rt: t.titles.resourceLinkTitle })
+  return new SignJWT({ pk: t.platformKey, lk: t.linkKey, ct: t.titles.contextTitle, rt: t.titles.resourceLinkTitle, tm: t.testMode })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuer('cap').setAudience(AUD).setJti(randomUUID())
     .setIssuedAt().setExpirationTime(`${SETUP_TTL_SECONDS}s`)
@@ -47,6 +51,7 @@ export async function readSetupTicket(token: unknown): Promise<SetupTicket | nul
         contextTitle:      typeof payload.ct === 'string' ? payload.ct : undefined,
         resourceLinkTitle: typeof payload.rt === 'string' ? payload.rt : undefined,
       },
+      testMode: payload.tm === true,
     };
   } catch { return null; }
 }
@@ -69,7 +74,7 @@ const page = (title: string, body: string) => `<!doctype html>
 </style></head><body>${body}</body></html>`;
 
 /** The activities a course may still choose, and those already used by another assignment there. */
-async function choices(platformKey: string, linkKey: string) {
+async function choices(platformKey: string, linkKey: string, testMode: boolean) {
   const [modules, inCourse] = await Promise.all([
     recipeDb.listActiveModules(),
     bindingDb.listForContext(platformKey, contextPart(linkKey)),
@@ -78,11 +83,14 @@ async function choices(platformKey: string, linkKey: string) {
   for (const r of inCourse) {
     if (r.linkKey !== linkKey && r.activityId && !r.linkKey.startsWith('#')) usedBy.set(r.activityId, r.resourceLinkTitle ?? 'another assignment');
   }
-  return modules.map(m => ({ ...m, usedBy: usedBy.get(m.moduleId) }));
+  // The lifecycle test activity is offered in test courses only.
+  return modules
+    .filter(m => testMode || m.moduleId !== TEST_LIFECYCLE_MODULE_ID)
+    .map(m => ({ ...m, usedBy: usedBy.get(m.moduleId) }));
 }
 
 export async function renderPicker(ticket: string, t: SetupTicket, error?: string): Promise<string> {
-  const list = await choices(t.platformKey, t.linkKey);
+  const list = await choices(t.platformKey, t.linkKey, t.testMode);
   const options = list.map(m => m.usedBy
     ? `<label class="used"><input type="radio" name="activityId" value="${esc(m.moduleId)}" disabled> ${esc(m.moduleTitle)}
          <span class="muted">— already used by “${esc(m.usedBy)}” in this course</span></label>`
@@ -102,6 +110,12 @@ ${error ? `<p class="error">${esc(error)}</p>` : ''}
 <p class="muted">Each activity can be used by one assignment per course. To change this later, use the admin app (Instructor → Canvas assignments).</p>`);
 }
 
+/** What a student sees on an unmapped assignment outside a test course. No ticket, no choices. */
+export function renderNotSetUp(): string {
+  return page('Not set up yet', `<h1>This assignment isn't set up yet</h1>
+<p>Your instructor hasn't connected this assignment to its activity yet. Please try again later, or let your instructor know.</p>`);
+}
+
 export async function handleSetup(req: Request, res: Response): Promise<void> {
   const ticket = req.body?.ticket;
   const t = await readSetupTicket(ticket);
@@ -111,7 +125,7 @@ export async function handleSetup(req: Request, res: Response): Promise<void> {
     return;
   }
   const activityId = typeof req.body?.activityId === 'string' ? req.body.activityId : '';
-  const list = await choices(t.platformKey, t.linkKey);
+  const list = await choices(t.platformKey, t.linkKey, t.testMode);
   const chosen = list.find(m => m.moduleId === activityId);
   if (!chosen) { res.status(400).send(await renderPicker(ticket, t, 'Choose one of the activities listed.')); return; }
 

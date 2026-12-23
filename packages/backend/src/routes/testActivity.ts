@@ -4,18 +4,18 @@
  * POST /test-activity/:action   — action is pass | fail | in-progress | reset
  *
  * Behind authMiddleware like every student route. Refuses everything with 403
- * TEST_ACTIVITY_DISABLED unless the server has TEST_ACTIVITY=on.
+ * TEST_ACTIVITY_DISABLED unless the token was issued at a launch in a test course
+ * (docs/decisions/2026-12-test-mode.md).
  */
 import { asyncRouter } from '../middleware/asyncRouter';
 import { TEST_ACTIVITY_ACTIONS, type TestActivityAction } from '@cap/shared';
-import { isTestActivityEnabled } from '../config/testActivity';
 import { performTestAction, TestActivityError } from '../services/test/testActivityService';
 
 export const testActivityRouter = asyncRouter();
 
-testActivityRouter.use((_req, res, next) => {
-  if (!isTestActivityEnabled()) {
-    res.status(403).json({ error: { code: 'TEST_ACTIVITY_DISABLED', message: 'The lifecycle test activity is switched off on this server.' } });
+testActivityRouter.use((req, res, next) => {
+  if (req.session?.testMode !== true) {
+    res.status(403).json({ error: { code: 'TEST_ACTIVITY_DISABLED', message: 'The lifecycle test activity works only in a test course.' } });
     return;
   }
   next();

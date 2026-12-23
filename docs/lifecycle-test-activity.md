@@ -2,7 +2,7 @@
 
 A placeholder activity for testing the **structure** (the Canvas launch, the landing page in the frame, the new tab, and grade return) without doing the simulator or the conversation. The real activity takes too long to test with, and a bug in it should not stop work on the platform around it.
 
-**It is off by default and works only where `TEST_ACTIVITY=on`.** It is permanent code, not a throwaway: switch it on to test, off when done.
+**It works only in a test course** (`docs/decisions/2026-12-test-mode.md`): on a server with `CAP_MODE=test`, or in a course an admin has marked as a test course. Everywhere else it is off. It is permanent code, not a throwaway. (Until 2026-12-23 the switch was `TEST_ACTIVITY=on`, which is no longer read.)
 
 ## What a tester sees
 1. Click the assignment in Canvas. The **landing page** appears in the frame, as for a real activity.
@@ -43,18 +43,19 @@ An axios error thrown without wrapping still works: its status and body are read
 - **It writes no research record and issues no badge.** Passing runs the real completion path (grade, then session removal on success) but skips the de-identified evaluation record and the badge. Post again does the same.
 - **It takes no SAP account** and has no parameters.
 - **Reset clears CAP's records only.** It does **not** clear Canvas's gradebook. A score already posted stays in Canvas until you clear it there.
-- **When off,** the module cannot be launched (the launch fails, and the log says `TEST_ACTIVITY_DISABLED`), the route answers 403 `TEST_ACTIVITY_DISABLED`, and the module is hidden from the developer launchpad's list.
-- **While on,** every start of the function logs a `TEST_ACTIVITY_ENABLED` warning, so it is not left on unnoticed.
+- **Outside a test course,** the module cannot be launched (the launch fails, and the log says `TEST_ACTIVITY_DISABLED`), the route answers 403 `TEST_ACTIVITY_DISABLED`, the setup page does not offer it, and the developer launchpad hides it unless the server has `CAP_MODE=test`.
+- **While `CAP_MODE=test`,** every start of the function logs a `CAP_MODE_TEST` warning, so a server is not left in test mode unnoticed.
 
 ## Turning it on for the deployed function (Kent, in the Lambda console)
 1. **Devin** seeds the module once: `SEED_ONLY_MODULE=lifecycle-test` with the usual seed command (see `infra/aws-setup.md`), then redeploys. A full seed never adds it, so the admin app shows no stray module.
-2. In the Lambda console, Configuration, Environment variables, **Edit** (never the `--environment` command, which replaces every variable):
-   - add `TEST_ACTIVITY` = `on`
+2. Make the course a test course, one of two ways:
+   - **the whole server** (a dev server with no real courses): in the Lambda console, Configuration, Environment variables, **Edit** (never the `--environment` command, which replaces every variable), set `CAP_MODE` = `test`;
+   - **one course** (any server): in the admin app, Instructor → Canvas assignments → Courses, **Make test course** (admin role). The course appears there after its first launch.
 3. Use a Canvas assignment of its own for the test (A7, `docs/decisions/2026-12-activity-binding.md`). The first time you open it, choose the lifecycle test activity on the setup page; later launches open it directly. Other assignments keep their own activities.
-4. **Switch off when done:** set `TEST_ACTIVITY` to `off` or delete it. Environment changes apply to the next request; no redeploy. While off, the test assignment's launch fails with `TEST_ACTIVITY_DISABLED`.
+4. **When done:** remove the course's test mark, or delete `CAP_MODE` on a server that will hold real courses. Both take effect at the next launch; no redeploy. Outside a test course, the test assignment's launch fails with `TEST_ACTIVITY_DISABLED`.
 
 ## Locally
-Set `TEST_ACTIVITY=on` in `packages/backend/.env`, start the dev server, and open the developer launchpad's `/dev/launch?moduleId=lifecycle-test&persona=<name>` (add `&landing=1` for the framed landing page). The module also appears in the launchpad's list while the switch is on.
+Set `CAP_MODE=test` in `packages/backend/.env`, start the dev server, and open the developer launchpad's `/dev/launch?moduleId=lifecycle-test&persona=<name>` (add `&landing=1` for the framed landing page). The module also appears in the launchpad's list while `CAP_MODE=test`.
 
 ## Testing the AI key is separate
 The conversation is skipped here, so this does not exercise the model. Test the key in the admin app: open a module's Conversation guidance and use "Generate a draft with the AI".

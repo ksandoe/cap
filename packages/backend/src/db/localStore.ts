@@ -12,7 +12,6 @@ import os   from 'os';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { Recipe, CheckinResponse, RecipeDraft, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
-import { isTestActivityEnabled } from '../config/testActivity';
 import { SIM_STATE_TTL_DAYS } from '../config/env';
 import type { ModuleConfig } from './moduleConfigDb';
 
@@ -610,8 +609,8 @@ function seedSimModuleConfig(): void {
 }
 
 // The lifecycle test activity's recipe (docs/lifecycle-test-activity.md): only a title for the
-// landing page. No steps, no questions. It is launchable only where TEST_ACTIVITY=on, hidden from
-// the launchpad's module list otherwise, and left out of a full seed of the deployed tables
+// landing page. No steps, no questions. It is launchable only in a test course (CAP_MODE=test, or a
+// course marked in the admin app; docs/decisions/2026-12-test-mode.md), and left out of a full seed of the deployed tables
 // (scripts/seed-demo.ts writes it only when asked for it by name).
 function seedLifecycleTestRecipe(): void {
   const recipes = table('cap-recipes');
@@ -675,7 +674,6 @@ export const localAdminUserDb = {
 export function listModules(): { moduleId: string; moduleTitle: string }[] {
   const seen = new Map<string, string>();
   for (const r of table('cap-recipes')) {
-    if (r.moduleId === TEST_LIFECYCLE_MODULE_ID && !isTestActivityEnabled()) continue;
     if (r.isActive && !seen.has(r.moduleId)) seen.set(r.moduleId, r.moduleTitle);
   }
   return [...seen.entries()].map(([moduleId, moduleTitle]) => ({ moduleId, moduleTitle }));
@@ -995,6 +993,24 @@ export const localBindingDb = {
   async listForContext(platformKey: string, ctx: string) {
     return table('cap-activity-bindings')
       .filter(r => r.platformKey === platformKey && String(r.linkKey).startsWith(`${ctx}|`))
+      .map(r => ({ ...r }));
+  },
+  async getTestCourse(platformKey: string, ctx: string) {
+    const row = table('cap-activity-bindings')
+      .find(r => r.platformKey === platformKey && r.linkKey === `#test|${ctx}`);
+    return row?.testCourse === true ? { ...row } : null;
+  },
+  async setTestCourse(platformKey: string, ctx: string, on: boolean, by: string, now: string, contextTitle?: string) {
+    const t = table('cap-activity-bindings');
+    const i = t.findIndex(r => r.platformKey === platformKey && r.linkKey === `#test|${ctx}`);
+    if (i >= 0) t.splice(i, 1);
+    if (on) t.push({ platformKey, linkKey: `#test|${ctx}`, testCourse: true, setAt: now, setBy: by,
+                     ...(contextTitle ? { contextTitle } : {}) });
+    save();
+  },
+  async listTestCourses() {
+    return table('cap-activity-bindings')
+      .filter(r => String(r.linkKey).startsWith('#test|') && r.testCourse === true)
       .map(r => ({ ...r }));
   },
 };

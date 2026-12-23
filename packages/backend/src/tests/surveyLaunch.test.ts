@@ -256,7 +256,7 @@ describe('Qualtrics calls (S4)', () => {
     const s = await asStudent(token, '/survey/start', 'POST');
     expect(s.status).toBe(409);
     expect(((await s.json()) as any).error.code).toBe('ALREADY_COMPLETED');
-    expect(await status(token)).toEqual({ status: 'completed', kind: 'survey', grade: 'posted', canOpen: false });
+    expect(await status(token)).toEqual({ status: 'completed', kind: 'survey', grade: 'posted', canOpen: false, testMode: false });
     // a relaunch from Canvas days later still shows Completed and no button
     expect(await status(await launchAs('finisher'))).toMatchObject({ status: 'completed', canOpen: false });
   });
@@ -325,7 +325,7 @@ describe('the landing status of other activities (S1)', () => {
     const token = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
     expect(await status(token)).toMatchObject({ status: 'not_started', kind: 'activity' });
     await m.completionDb.update(learnerOf('sim-learner'), 'sim-sales-process', { status: 'completed', gradeState: 'failed' });
-    expect(await status(token)).toEqual({ status: 'completed', kind: 'activity', grade: 'pending', canOpen: true });
+    expect(await status(token)).toEqual({ status: 'completed', kind: 'activity', grade: 'pending', canOpen: true, testMode: false });
     const sessionId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId;
     await m.sessionDb.deleteSession(sessionId);
     expect(await status(token)).toMatchObject({ status: 'completed', canOpen: false });

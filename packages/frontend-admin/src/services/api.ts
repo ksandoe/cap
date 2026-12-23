@@ -88,9 +88,12 @@ export const adminApi = {
       save: (config: any)             => request<any>('POST', '/admin/module-config', config),
     },
     bindings: {
-      list:   ()                      => request<{ bindings: any[]; activities: { moduleId: string; moduleTitle: string }[] }>('GET', '/admin/bindings'),
+      list:   ()                      => request<{ bindings: any[]; activities: { moduleId: string; moduleTitle: string }[];
+                                                   serverMode: 'test' | 'production';
+                                                   testCourses: { platformKey: string; contextPart: string; setAt: string | null; setBy: string | null }[] }>('GET', '/admin/bindings'),
       bind:   (b: { platformKey: string; linkKey: string; activityId: string; confirm?: boolean }) => request<any>('POST', '/admin/bindings', b),
       unbind: (b: { platformKey: string; linkKey: string }) => request<any>('POST', '/admin/bindings/unbind', b),
+      testCourse: (b: { platformKey: string; contextPart: string; on: boolean }) => request<any>('POST', '/admin/test-courses', b),
     },
     surveys: {
       list: () => request<{ surveys: SurveyActivity[]; hosts: string[] }>('GET', '/admin/surveys'),

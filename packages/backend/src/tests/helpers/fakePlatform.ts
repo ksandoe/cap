@@ -23,6 +23,17 @@ export const CLAIM = {
   resourceLink: 'https://purl.imsglobal.org/spec/lti/claim/resource_link',
   context:      'https://purl.imsglobal.org/spec/lti/claim/context',
   custom:       'https://purl.imsglobal.org/spec/lti/claim/custom',
+  roles:        'https://purl.imsglobal.org/spec/lti/claim/roles',
+} as const;
+
+/** LTI role URIs as Canvas sends them. */
+export const ROLE = {
+  instructor: 'http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor',
+  ta:         'http://purl.imsglobal.org/vocab/lis/v2/membership/Instructor#TeachingAssistant',
+  designer:   'http://purl.imsglobal.org/vocab/lis/v2/membership#ContentDeveloper',
+  learner:    'http://purl.imsglobal.org/vocab/lis/v2/membership#Learner',
+  instAdmin:  'http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator',
+  user:       'http://purl.imsglobal.org/vocab/lis/v2/system/person#User',
 } as const;
 
 type Key = Awaited<ReturnType<typeof generateKeyPair>>['privateKey'];

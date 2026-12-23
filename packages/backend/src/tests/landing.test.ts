@@ -139,7 +139,7 @@ describe('GET /session/status', () => {
       await api.sessionDb.updateSession(id, { state });
       const r = await status(token);
       expect(r.status).toBe(200);
-      expect(r.body).toEqual({ status: 'ended', kind: 'activity' });
+      expect(r.body).toEqual({ status: 'ended', kind: 'activity', testMode: false });
     }
   });
 
@@ -149,7 +149,7 @@ describe('GET /session/status', () => {
     await api.sessionDb.deleteSession(id);
     const r = await status(token);
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ status: 'ended', kind: 'activity' });
+    expect(r.body).toEqual({ status: 'ended', kind: 'activity', testMode: false });
   });
 
   it('answers for the token\'s own session, whatever else exists', async () => {
@@ -164,7 +164,7 @@ describe('GET /session/status', () => {
     const { token, id } = await newSession('status-keys');
     await api.sessionDb.updateSession(id, { state: 'LEARNING', phaseReached: 2 });
     const body = (await status(token)).body;
-    expect(Object.keys(body).sort()).toEqual(['attemptNumber', 'kind', 'phaseReached', 'status']);
+    expect(Object.keys(body).sort()).toEqual(['attemptNumber', 'kind', 'phaseReached', 'status', 'testMode']);
   });
 
   it('needs a token', async () => {

@@ -44,7 +44,7 @@ import {
 import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID, type GradeFailure } from '@cap/shared';
 import { completionDb }       from '../../db/completionDb';
 import { describeGradeFailure } from '../grade/gradeDiagnostics';
-import { isTestActivityEnabled } from '../../config/testActivity';
+import { serverMode } from '../../config/capMode';
 
 const SESSION_TTL_HOURS   = parseInt(process.env.SESSION_TTL_HOURS ?? '8', 10);
 const SAVED_TTL_DAYS      = parseInt(process.env.SAVED_TTL_DAYS ?? '7', 10);
@@ -69,13 +69,17 @@ export async function createSession(ltiContext: {
   canvasUuid: string; ltiContextId: string; ltiResourceLinkId: string;
   agsEndpoint: string; lisResultSourcedId: string; moduleId: string;
   ltiSub?: string; returnUrl?: string;
+  /** A test course (docs/decisions/2026-12-test-mode.md). Canvas launches decide it per course;
+   *  other callers (the dev launchpad, tests) get the server's mode. */
+  testMode?: boolean;
 }, opts: { sessionKey?: string } = {}): Promise<{ sessionToken: string; redirectPhase: number; sessionKey: string }> {
 
-  // The lifecycle test module exists only where TEST_ACTIVITY=on. Refused first, so even an
-  // old test session cannot be resumed on a server that has it off.
+  const testMode = ltiContext.testMode ?? serverMode() === 'test';
+  // The lifecycle test module works only in a test course. Refused first, so even an old test
+  // session cannot be resumed outside one.
   const isTestModule = ltiContext.moduleId === TEST_LIFECYCLE_MODULE_ID;
-  if (isTestModule && !isTestActivityEnabled())
-    throw new Error('TEST_ACTIVITY_DISABLED: the lifecycle test activity was launched but TEST_ACTIVITY is not "on" on this server');
+  if (isTestModule && !testMode)
+    throw new Error('TEST_ACTIVITY_DISABLED: the lifecycle test activity was launched outside a test course');
 
   // Resume path 1 — opaque session key. In production this is the value
   // CAP writes to the Canvas grade column (invisible to the student) via
@@ -97,7 +101,9 @@ export async function createSession(ltiContext: {
     existing = await sessionDb.findActiveSession(ltiContext.canvasUuid, ltiContext.moduleId);
 
   if (existing) {
-    const updates: Record<string, unknown> = { lastActivityAt: now() };
+    // The course's mode is read at every launch, so marking or unmarking a test course takes
+    // effect at the next launch.
+    const updates: Record<string, unknown> = { lastActivityAt: now(), testMode };
     // Backfill — sessions created before sessionKey existed get one on
     // first resume so every live session has a resume link.
     if (!existing.sessionKey) updates.sessionKey = `sk-${uuidv4()}`;
@@ -121,6 +127,7 @@ export async function createSession(ltiContext: {
       sessionId: existing.sessionId, tempUserId: existing.tempUserId,
       moduleId: existing.moduleId,   currentPhase: existing.phaseReached,
       canvasUuid: existing.canvasUuid,
+      ...(testMode ? { testMode: true } : {}),
     });
     // B3: the completion record learns about this launch (and retries any
     // grade still owed) — never blocks or breaks the resume.
@@ -189,6 +196,7 @@ export async function createSession(ltiContext: {
     ...(sapUsername ? { sapUsername } : {}),
     activityKind,         // 'sim' runs the embedded simulator; 'live' the SAP pool
     parameters,           // this student's assigned values ({key} placeholders)
+    testMode,             // launched in a test course
     startedAt: started,
     lastActivityAt: started,
     ttl: ttlIn(SESSION_TTL_HOURS * 3600),
@@ -201,6 +209,7 @@ export async function createSession(ltiContext: {
   const token = await issueSessionToken({
     sessionId, tempUserId, moduleId: ltiContext.moduleId,
     currentPhase: PHASES.CHECKIN, canvasUuid: ltiContext.canvasUuid,
+    ...(testMode ? { testMode: true } : {}),
   });
 
   await noteLaunch({ ...ltiContext, attemptNumber: 1 });
@@ -267,6 +276,8 @@ export async function getLandingStatus(req: Request, res: Response): Promise<voi
   const kind = token.moduleId === TEST_LIFECYCLE_MODULE_ID ? 'test'
     : cfg.activityKind === 'survey' ? 'survey' : 'activity';
   const live = !!session && !['COMPLETED', 'EXPIRED', 'INTERRUPTED'].includes(session.state);
+  // Signed into the token at launch: this launch came from a test course.
+  const testMode = token.testMode === true;
 
   // S1 (WP7): a finished activity reads as Completed, from the durable completion record, even
   // after the session is gone or on a relaunch days later. A failed read only loses this line.
@@ -280,17 +291,17 @@ export async function getLandingStatus(req: Request, res: Response): Promise<voi
       : record.gradeState === 'pending' || record.gradeState === 'failed' ? 'pending' : 'none';
     // A survey is never opened again once completed (one counted response). Another activity
     // may be opened again while this launch's session is live.
-    res.json({ status: 'completed', kind, grade, canOpen: kind !== 'survey' && live });
+    res.json({ status: 'completed', kind, grade, canOpen: kind !== 'survey' && live, testMode });
     return;
   }
 
-  if (!live) { res.json({ status: 'ended', kind }); return; }
+  if (!live) { res.json({ status: 'ended', kind, testMode }); return; }
   const phaseReached = Number(session.phaseReached) || PHASES.CHECKIN;
   const status =
     session.state === 'SAVED'         ? 'saved' :
     phaseReached <= PHASES.CHECKIN    ? 'not_started' :
                                         'in_progress';
-  res.json({ status, kind, phaseReached, attemptNumber: session.attemptNumber ?? 1 });
+  res.json({ status, kind, phaseReached, attemptNumber: session.attemptNumber ?? 1, testMode });
 }
 
 export async function submitCheckin(req: Request, res: Response): Promise<void> {
@@ -595,6 +606,7 @@ export async function createRetry(req: Request, res: Response): Promise<void> {
     sessionId: newSessionId, tempUserId: retrySession.tempUserId,
     moduleId: retrySession.moduleId, currentPhase: toPhase,
     canvasUuid: retrySession.canvasUuid,
+    ...(claims.testMode === true ? { testMode: true } : {}),
   });
 
   res.json({ sessionToken: token, redirectPhase: toPhase, sessionKey: retrySession.sessionKey });
