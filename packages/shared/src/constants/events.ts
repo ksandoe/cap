@@ -39,6 +39,9 @@ export const EVENTS = {
   ADMIN_ACCOUNT_CHANGED: 'ADMIN_ACCOUNT_CHANGED',
   ADMIN_ACCOUNT_REFUSED: 'ADMIN_ACCOUNT_REFUSED',
   CHECKIN_QUESTIONS_INVALID: 'CHECKIN_QUESTIONS_INVALID',
+  CHECKIN_NOT_READY:       'CHECKIN_NOT_READY',        // a student asked for check-in questions the module does not have
+  CHECKIN_DRAFT_FAILED:    'CHECKIN_DRAFT_FAILED',     // generating a module could not also draft its check-in
+  ACTIVITY_NOT_READY:      'ACTIVITY_NOT_READY',       // a launch of a module without fixed check-in questions
   ACTIVITY_SUBMITTED:      'ACTIVITY_SUBMITTED',
   CHECKOUT_STARTED:        'CHECKOUT_STARTED',
   CHECKOUT_TURN:           'CHECKOUT_TURN',

@@ -12,11 +12,11 @@
 import { useState } from 'react';
 import { adminApi } from '../../services/api';
 import {
-  input, lbl, addBtn, smallBtn, move, Move, ListEditor,
+  input, lbl, addBtn, move, Move, ListEditor,
   newStep, newBlock, bodyText, BLOCK_LABELS, BlockEditor,
   AiBadge, HelpBlock, uid,
 } from '../../components/authoring/editors';
-import { normalizeCheckinOptions, validateCheckinQuestions } from '@cap/shared';
+import { checkinDraftFromModel, validateCheckinQuestions } from '@cap/shared';
 import type { RecipeDraft, ModuleStep, ContentBlock, Recipe, CheckinQuestion } from '@cap/shared';
 
 export interface SectionProps {
@@ -262,18 +262,8 @@ function CheckinQuestionsEditor({ draft, setData }: SectionProps) {
     setBusy(true); setErr(null);
     try {
       const r = await adminApi.recipe.previewCheckin(draft.moduleId || d.moduleId || 'draft', d);
-      const taken = new Set<string>();
-      setData({ checkinQuestions: (r.questions ?? []).map((q: any): CheckinQuestion => {
-        const responseType = ['likert', 'multiple_choice', 'short_text'].includes(q.responseType) ? q.responseType : 'short_text';
-        const options = responseType === 'short_text' ? undefined : normalizeCheckinOptions(q.options);
-        return {
-          questionKey: cleanKey(q.questionKey, taken),
-          questionText: String(q.questionText ?? ''),
-          responseType,
-          ...(['past', 'present', 'future'].includes(q.theme) ? { theme: q.theme } : {}),
-          ...(options ? { options } : {}),
-        };
-      }) });
+      // The same clean-up the server applies when it drafts them during generation.
+      setData({ checkinQuestions: checkinDraftFromModel(r.questions ?? []) });
     } catch (e: any) {
       setErr(`Could not generate a draft: ${e.message}`);
     } finally { setBusy(false); }
@@ -298,11 +288,11 @@ function CheckinQuestionsEditor({ draft, setData }: SectionProps) {
 
   return (
     <div style={{ border: '1px solid #d6e2dc', borderRadius: 6, padding: 16, background: '#fbfdfc' }}>
-      <h3 style={{ marginTop: 0, fontSize: 15, color: '#085041' }}>Check-in questions</h3>
-      <p style={{ fontSize: 13, color: fixed ? '#1e6b34' : '#8a5a00', marginTop: 0 }}>
+      <h3 style={{ marginTop: 0, fontSize: 15, color: '#085041' }}>Check-in questions <AiBadge show={draft.aiFields.includes('checkinQuestions')} /></h3>
+      <p style={{ fontSize: 13, color: fixed ? '#1e6b34' : '#a33', marginTop: 0 }}>
         {fixed
-          ? `Fixed: every student gets these ${questions.length} questions, in this order, every time they take the module.`
-          : 'Not fixed yet: the AI writes new questions for each student, so students see different questions. Generate a draft, edit it, then publish to fix the questions.'}
+          ? `Every student gets these ${questions.length} questions, in this order, every time they take the module.`
+          : 'Required: a module cannot be published without check-in questions, and students never get generated ones. Generate a draft with the AI, edit it, then publish.'}
       </p>
       <p style={{ fontSize: 12, color: '#777' }}>
         Answers are recorded against each question's key, which stays the same when you edit the wording.
@@ -346,13 +336,6 @@ function CheckinQuestionsEditor({ draft, setData }: SectionProps) {
             padding: '8px 16px', fontSize: 13, cursor: busy ? 'default' : 'pointer' }}>
           {busy ? 'Generating…' : fixed ? 'Replace with a new AI draft' : 'Generate a draft with the AI'}
         </button>
-        {fixed && (
-          <button type="button" style={{ ...smallBtn, color: '#a33' }}
-            onClick={() => window.confirm('Go back to AI-generated questions for each student?')
-              && setData({ checkinQuestions: [] })}>
-            Stop using fixed questions
-          </button>
-        )}
       </div>
       {err && <p style={{ color: '#a33', fontSize: 13 }}>{err}</p>}
       {problems.length > 0 && (
@@ -421,7 +404,10 @@ export function completeness(draft: RecipeDraft): { errs: string[] } {
   if (!d.moduleDescription?.trim())     errs.push('Module basics: description is required.');
   if ((d.learningOutcomes ?? []).filter(o => o.trim()).length < 2)
     errs.push('Learning outcomes: at least 2 are required.');
-  if ((d.checkinQuestions ?? []).length)
+  // Required (WP8 part A): students never get generated check-in questions.
+  if (!(d.checkinQuestions ?? []).length)
+    errs.push('Check-in questions: required. Generate a draft on the Conversation guidance step, edit it, then publish.');
+  else
     for (const p of validateCheckinQuestions(d.checkinQuestions)) errs.push(`Check-in questions: ${p}`);
   const steps = d.steps ?? [];
   if (!steps.length) errs.push('Activity steps: at least one step is required.');

@@ -1,7 +1,8 @@
 /**
- * CheckinPhase.tsx — Phase 1: adaptive check-in survey.
+ * CheckinPhase.tsx — Phase 1: check-in survey.
  *
- * Fetches AI-generated questions, renders them by response type
+ * Fetches the module's fixed questions (written during authoring; since WP8 part A a
+ * student never causes them to be generated), renders them by response type
  * (Likert / multiple choice / short text), and submits all responses
  * before advancing to Phase 2. Responses are not graded.
  */
@@ -27,7 +28,10 @@ export function CheckinPhase() {
       .then(r => setQuestions(r.questions.map(q => ({
         ...q, options: normalizeCheckinOptions(q.options),
       }))))
-      .catch(e => setError(`Could not load the check-in questions. ${e.message}`));
+      .catch(e => setError(e?.status === 409
+        // The module has no check-in questions (it cannot normally be started then).
+        ? "This activity isn't ready yet: its check-in questions haven't been written. Please check back later, or let your instructor know."
+        : `Could not load the check-in questions. ${e.message}`));
   }, []);
 
   const allAnswered = !!questions && questions.every(q => (answers[q.questionKey] ?? '').trim() !== '');

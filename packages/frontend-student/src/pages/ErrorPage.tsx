@@ -5,6 +5,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   INVALID_TOKEN:     'Your session has expired. Please relaunch from Canvas.',
   SAP_POOL_EXHAUSTED:'All practice accounts are currently in use. Please try again in a few minutes.',
   SESSION_NOT_FOUND: 'Your session was not found. Please relaunch from Canvas.',
+  ACTIVITY_NOT_READY:"This activity isn't ready yet. Please check back later, or let your instructor know.",
 };
 
 export function ErrorPage() {

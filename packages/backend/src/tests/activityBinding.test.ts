@@ -210,8 +210,10 @@ describe('choosing an activity on the picker', () => {
   });
 
   it('lets a custom parameter win over the mapping', async () => {
-    const r = await placement('sales', 'course-A', { [CLAIM.custom]: { activity_id: 'named-in-launch' } });
-    expect(moduleOf(r)).toBe('named-in-launch');
+    // A module that is ready (has check-in questions) and is not the mapped one.
+    const named = activities[0] === 'demo-sales-process' ? 'sim-sales-process' : 'demo-sales-process';
+    const r = await placement('sales', 'course-A', { [CLAIM.custom]: { activity_id: named } });
+    expect(moduleOf(r)).toBe(named);
   });
 });
 

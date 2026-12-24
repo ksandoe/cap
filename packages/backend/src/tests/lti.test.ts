@@ -198,11 +198,18 @@ describe('POST /lti/launch', () => {
   });
 
   it('keeps the activity the launch names instead of the mapped one', async () => {
-    const r = await launch({ activity_id: 'other-activity' });
+    const r = await launch({ activity_id: 'demo-sales-process' });   // mapped: sim-sales-process
     expect(r.status).toBe(302);
     const token = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-    expect(payload.moduleId).toBe('other-activity');
+    expect(payload.moduleId).toBe('demo-sales-process');
+  });
+
+  it('shows "not ready yet" for an activity without check-in questions, and starts nothing', async () => {
+    // WP8 part A: an unknown or incomplete module cannot start (docs/decisions/2026-12-instructor-activities.md §3).
+    const r = await launch({ activity_id: 'no-such-module' });
+    expect(r.status).toBe(200);
+    expect(await r.text()).toMatch(/This activity isn't ready yet/);
   });
 });
 

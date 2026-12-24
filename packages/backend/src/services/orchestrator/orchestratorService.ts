@@ -45,6 +45,7 @@ import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID, type GradeFailure } from '@ca
 import { completionDb }       from '../../db/completionDb';
 import { describeGradeFailure } from '../grade/gradeDiagnostics';
 import { serverMode } from '../../config/capMode';
+import { moduleReady, ActivityNotReady } from '../assessment/moduleReadiness';
 
 const SESSION_TTL_HOURS   = parseInt(process.env.SESSION_TTL_HOURS ?? '8', 10);
 const SAVED_TTL_DAYS      = parseInt(process.env.SAVED_TTL_DAYS ?? '7', 10);
@@ -134,6 +135,13 @@ export async function createSession(ltiContext: {
     await noteLaunch({ ...ltiContext, attemptNumber: existing.attemptNumber });
     return { sessionToken: token, redirectPhase: existing.phaseReached,
              sessionKey: (updates.sessionKey ?? existing.sessionKey) as string };
+  }
+
+  // A module without fixed check-in questions is incomplete (WP8 part A): refuse before
+  // anything is created, so no session, SAP account or simulator instance is used up.
+  if (!(await moduleReady(ltiContext.moduleId))) {
+    logger.warn(EVENTS.ACTIVITY_NOT_READY, { moduleId: ltiContext.moduleId });
+    throw new ActivityNotReady();
   }
 
   // Reclaim accounts held by dead sessions before taking a fresh one

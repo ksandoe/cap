@@ -4,7 +4,8 @@
  * Supports the wizard + AI generation dialog in the Admin App:
  *   - Draft CRUD        — server-side drafts so authoring spans sessions
  *   - extractText       — base64 file upload → plain text (PDF/DOCX/TXT)
- *   - generate          — LLM drafts the recipe-side fields from materials
+ *   - generate          — LLM drafts the recipe-side fields from materials, then the
+ *                         module's check-in questions (WP8 part A)
  *   - publishDraft      — validates + saves as a new recipe version
  *
  * All routes sit under /admin/authoring/* behind requireRole(author|admin).
@@ -15,13 +16,15 @@ import { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import {
   RecipeDraft, GeneratedRecipe, AuthoringSectionId, SourceMaterial,
-  validateCheckinQuestions, cleanCheckinQuestions,
+  validateCheckinQuestions, cleanCheckinQuestions, checkinDraftFromModel,
+  CheckinQuestion, EVENTS,
 } from '@cap/shared';
 import { draftDb }  from '../../db/draftDb';
 import { recipeDb } from '../../db/recipeDb';
 import { callModel, extractJson } from '../assessment/llmProvider';
 import { LLM_MODE } from '../../config/env';
-import { mockGeneratedRecipe } from '../assessment/mockAi';
+import { mockGeneratedRecipe, mockCheckinQuestions } from '../assessment/mockAi';
+import { compileContext } from '../assessment/contextCompiler';
 import { logger } from '../eventLogger';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;      // decoded upload ceiling
@@ -189,6 +192,32 @@ ${GENERATION_SCHEMA}
 `.trim();
 }
 
+/**
+ * Drafts the module's check-in questions from the generated fields, with the same prompt
+ * the editor's "Generate a draft" button uses. Check-in questions are required to publish
+ * (WP8 part A), so generating a module drafts them too. A failure is logged and returns
+ * null: the rest of the draft is still useful, and the editor offers to generate them.
+ */
+async function draftCheckin(g: GeneratedRecipe, draftId: string): Promise<CheckinQuestion[] | null> {
+  try {
+    const { checkinSystemPrompt } = compileContext({
+      moduleTitle: g.moduleTitle, moduleDescription: g.moduleDescription,
+      learningOutcomes: g.learningOutcomes ?? [], keyConcepts: g.keyConcepts ?? [],
+    } as any, {});
+    const raw = LLM_MODE === 'mock'
+      ? mockCheckinQuestions()
+      : await callModel(checkinSystemPrompt,
+          [{ role: 'user', content: 'Generate the check-in questions now.' }], { json: true });
+    const parsed = extractJson<any>(raw);
+    const questions = checkinDraftFromModel(Array.isArray(parsed) ? parsed : parsed?.questions);
+    if (!questions.length) throw new Error('EMPTY_CHECKIN_DRAFT');
+    return questions;
+  } catch (err) {
+    logger.warn(EVENTS.CHECKIN_DRAFT_FAILED, { draftId, error: (err as any)?.message === 'EMPTY_CHECKIN_DRAFT' ? 'EMPTY' : (err as any)?.name ?? 'Error' });
+    return null;
+  }
+}
+
 export async function generate(req: Request, res: Response): Promise<void> {
   const { materials, answers, guidance, draftId } = req.body ?? {};
   const mats: SourceMaterial[] = Array.isArray(materials) ? materials : [];
@@ -223,6 +252,10 @@ export async function generate(req: Request, res: Response): Promise<void> {
   if (draftId) {
     const draft = await draftDb.get(draftId);
     if (draft) {
+      // Check-in questions the author already has are kept: regenerating the module must not
+      // replace questions they edited. The editor's "Replace with a new AI draft" does that.
+      const keepCheckin = (draft.data?.checkinQuestions ?? []).length > 0;
+      const checkin = keepCheckin ? null : await draftCheckin(generated, draft.draftId);
       const merged: RecipeDraft = {
         ...draft,
         title: draft.data?.moduleTitle ? draft.title : (generated.moduleTitle || draft.title),
@@ -238,11 +271,13 @@ export async function generate(req: Request, res: Response): Promise<void> {
           probingRules:        generated.probingRules,
           vagueAnswerTriggers: generated.vagueAnswerTriggers,
           toneGuidance:        generated.toneGuidance,
+          ...(checkin ? { checkinQuestions: checkin } : {}),
         },
         sourceMaterials: mats,
         aiFields: [...new Set([...draft.aiFields,
           'moduleTitle', 'moduleDescription', 'learningOutcomes', 'keyConcepts',
-          'probingRules', 'vagueAnswerTriggers', 'toneGuidance'])],
+          'probingRules', 'vagueAnswerTriggers', 'toneGuidance',
+          ...(checkin ? ['checkinQuestions'] : [])])],
         sections: {
           ...draft.sections,
           basics: draft.sections.basics === 'done' ? 'done' : 'in_progress',
@@ -253,7 +288,7 @@ export async function generate(req: Request, res: Response): Promise<void> {
         updatedAt: now(),
       };
       await draftDb.put(merged);
-      res.json({ generated, draft: merged });
+      res.json({ generated, draft: merged, checkinDrafted: !!checkin || keepCheckin });
       return;
     }
   }
@@ -261,6 +296,9 @@ export async function generate(req: Request, res: Response): Promise<void> {
 }
 
 // ── Publish ───────────────────────────────────────────────────────────────────
+
+export const CHECKIN_REQUIRED =
+  'Check-in questions are required (Conversation guidance step): generate a draft with the AI, edit it, then publish.';
 
 function validateForPublish(draft: RecipeDraft): string[] {
   const d = draft.data ?? {};
@@ -277,7 +315,10 @@ function validateForPublish(draft: RecipeDraft): string[] {
     if (!s.description?.trim()) errs.push(`Step ${s.stepNumber} needs a description.`);
     if (!(s.blocks ?? []).length) errs.push(`Step ${s.stepNumber} has no content blocks.`);
   }
-  if ((d.checkinQuestions ?? []).length)
+  // Check-in questions are required (WP8 part A): students never get generated ones.
+  if (!(d.checkinQuestions ?? []).length)
+    errs.push(CHECKIN_REQUIRED);
+  else
     for (const p of validateCheckinQuestions(d.checkinQuestions)) errs.push(`Check-in questions: ${p}`);
   return errs;
 }
@@ -309,10 +350,9 @@ export async function publishDraft(req: Request, res: Response): Promise<void> {
     // would make the publish fail against the real table (it passes on the local
     // JSON store, which is why tests alone would not catch it).
     ...(d.toneGuidance?.trim() ? { toneGuidance: d.toneGuidance.trim() } : {}),
-    // The fixed check-in questionnaire. Publishing builds the recipe from a list of
-    // fields, so a field left out here is silently dropped from the next version.
-    // Absent or empty means "not fixed": students get generated questions.
-    ...((d.checkinQuestions ?? []).length ? { checkinQuestions: cleanCheckinQuestions(d.checkinQuestions!) } : {}),
+    // The fixed check-in questionnaire, required above. Publishing builds the recipe from a
+    // list of fields, so a field left out here is silently dropped from the next version.
+    checkinQuestions:  cleanCheckinQuestions(d.checkinQuestions!),
     // Source materials ride onto the published recipe as background docs so
     // the conversation keeps the grounding the author generated from.
     backgroundDocs:    d.backgroundDocs ?? (draft.sourceMaterials ?? [])

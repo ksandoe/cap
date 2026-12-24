@@ -4,10 +4,11 @@
  * Guarantees:
  *   1. A module with a fixed questionnaire gives every student the same
  *      questions in the same order, with no model call.
- *   2. A module without one still falls back to generating questions.
+ *   2. A module without one gets no generated questions (409, no model call): since
+ *      WP8 part A, check-in questions are written during authoring only.
  *   3. A stored questionnaire that fails validation is never served.
- *   4. Saving a recipe refuses a malformed questionnaire, and an empty list
- *      means "not fixed".
+ *   4. Saving a recipe refuses a malformed questionnaire, and a module saved without
+ *      one (checkinAuthoring.test.ts covers incomplete modules).
  *   5. validateCheckinQuestions catches the mistakes an author can make.
  *
  * The model is switched on but pointed at a closed port, so any attempt to call it
@@ -29,7 +30,7 @@ process.env.OPENAI_API_KEY     = 'test-key';
 process.env.OPENAI_BASE_URL    = 'http://127.0.0.1:9';   // nothing listens here
 
 const SIM_MODULE  = 'sim-sales-process';
-const LIVE_MODULE = 'demo-sales-process';   // seeded without a fixed questionnaire
+const LIVE_MODULE = 'demo-sales-process';   // seeded with the same questionnaire since WP8
 
 let server: Server;
 let base: string;
@@ -110,9 +111,18 @@ describe('a module with a fixed questionnaire', () => {
 });
 
 describe('a module without a fixed questionnaire', () => {
-  it('still tries to generate the questions with the model', async () => {
-    const r = await checkin(await launch('learner-e', LIVE_MODULE));
-    expect(r.status).toBe(500);          // the closed port refused the model call
+  it('gets no generated questions: 409, and no attempt to call the model', async () => {
+    const token = await launch('learner-e', LIVE_MODULE);
+    const active = await api.recipeDb.getActiveRecipe(LIVE_MODULE);
+    const { checkinQuestions, ...without } = active!;
+    await api.recipeDb.saveRecipe(without as any);       // lost after the student started
+    try {
+      const r = await checkin(token);
+      expect(r.status).toBe(409);        // a model call would have failed with 500 (closed port)
+      expect(r.body.error).toBe('CHECKIN_NOT_READY');
+    } finally {
+      await api.recipeDb.saveRecipe({ ...active!, checkinQuestions });
+    }
   });
 });
 
@@ -121,14 +131,14 @@ describe('a stored questionnaire that fails validation', () => {
     const active = await api.recipeDb.getActiveRecipe(SIM_MODULE);
     const questions = active!.checkinQuestions!;
     const broken = [questions[0], { ...questions[1], questionKey: questions[0].questionKey }];   // duplicate key
-    await api.recipeDb.saveRecipe({ ...active!, checkinQuestions: broken });
     const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    try {
-      const r = await checkin(await launch('learner-f', SIM_MODULE));
-      expect(r.status).toBe(500);        // fell back to generating, which the closed port refuses
-      // The 500 alone would also come from any other failure. The log line shows that
-      // the stored questionnaire was rejected by validation, which is why it fell back.
+    const token = await launch('learner-f', SIM_MODULE);   // a broken set makes the module incomplete,
+    try {                                                 // so break it after the start
+      await api.recipeDb.saveRecipe({ ...active!, checkinQuestions: broken });
+      const r = await checkin(token);
+      expect(r.status).toBe(409);        // not served, and nothing generated in its place
+      // The log line shows that the stored questionnaire was rejected by validation.
       expect(JSON.stringify([...spy.mock.calls, ...warn.mock.calls])).toContain('CHECKIN_QUESTIONS_INVALID');
     } finally {
       spy.mockRestore(); warn.mockRestore();
@@ -159,8 +169,17 @@ describe('saving a recipe', () => {
     expect(r.body.checkinQuestions).toHaveLength(2);
   });
 
-  it('treats an empty list as "not fixed"', async () => {
-    const r = await save(recipe({ checkinQuestions: [] }));
+  it('refuses a module with no questionnaire, or an empty one', async () => {
+    for (const r of [await save(recipe({})), await save(recipe({ checkinQuestions: [] }))]) {
+      expect(r.status).toBe(400);
+      expect(r.body.error).toBe('CHECKIN_REQUIRED');
+    }
+  });
+
+  it('lets a survey be saved without one (surveys have no check-in)', async () => {
+    const { moduleConfigDb } = await import('../db/moduleConfigDb');
+    await moduleConfigDb.saveConfig({ moduleId: 'save-survey', overallMin: 60, dimensionFloor: 40, activityKind: 'survey' });
+    const r = await save({ moduleId: 'save-survey', moduleTitle: 'Survey', steps: [], checkinQuestions: [] });
     expect(r.status).toBe(200);
     expect(r.body.checkinQuestions).toBeUndefined();
   });
@@ -200,10 +219,11 @@ describe('publishing a draft from the authoring wizard', () => {
     expect(r.body.recipe.checkinQuestions).toEqual(questions);
   });
 
-  it('publishes a draft with no fixed questions as "not fixed"', async () => {
-    const r = await publish('draft-none', draftData());
-    expect(r.status).toBe(200);
-    expect(r.body.recipe.checkinQuestions).toBeUndefined();
+  it('refuses a draft with no check-in questions', async () => {
+    for (const r of [await publish('draft-none', draftData()), await publish('draft-empty', draftData({ checkinQuestions: [] }))]) {
+      expect(r.status).toBe(422);
+      expect(JSON.stringify(r.body)).toContain('Check-in questions are required');
+    }
   });
 
   it('never hands an undefined value to the recipe store', async () => {
@@ -211,9 +231,9 @@ describe('publishing a draft from the authoring wizard', () => {
     // store does not, so only a check of what is passed to the store catches this.
     const spy = vi.spyOn(api.recipeDb, 'saveRecipe');
     try {
-      await publish('draft-undef-a', draftData());                                              // no tone, no fixed questions
-      await publish('draft-undef-b', draftData({ toneGuidance: '   ', checkinQuestions: [] })); // blank tone, empty list
-      await publish('draft-undef-c', draftData({ checkinQuestions: questions }));
+      await publish('draft-undef-a', draftData({ checkinQuestions: questions }));                        // no tone
+      await publish('draft-undef-b', draftData({ toneGuidance: '   ', checkinQuestions: questions }));   // blank tone
+      await publish('draft-undef-c', draftData({ toneGuidance: 'Patient.', checkinQuestions: questions }));
       expect(spy).toHaveBeenCalledTimes(3);
       for (const [recipe] of spy.mock.calls) {
         for (const [key, value] of Object.entries(recipe)) expect(value, `property ${key}`).not.toBeUndefined();
