@@ -22,7 +22,8 @@
  *     finished session, and a failure shows a small note and keeps the last status.
  *   - "Completed" comes from the durable completion record (WP7 S1), so it holds after the
  *     session is gone and on a relaunch. It says whether the grade reached Canvas, never a score.
- *   - A survey (WP7) gets survey wording, and once completed no button: one response each.
+ *   - A survey (WP7) gets survey wording, and once completed no button: one response each. Until
+ *     then it says plainly that the survey's last-page "I finished" button is what submits it.
  *   - In a test course (docs/decisions/2026-12-test-mode.md) a banner says so and offers
  *     "Start over", which removes this learner's work on the activity so a test can be rerun.
  */
@@ -197,10 +198,20 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
       )}
 
       {survey ? (
-        <ul style={{ color: '#555', lineHeight: 1.7, paddingLeft: 20 }}>
-          <li>The survey opens in a new browser tab.</li>
-          <li>You can take it once. When you have finished, you can close that tab; this page then shows Completed.</li>
-        </ul>
+        <>
+          {/* Qualtrics reports completion only when the last page's button is pressed
+              (docs/qualtrics-survey-setup.md: the "I finished" block). Until completed, say so plainly. */}
+          {!completed && (
+            <div style={{ background: '#eef4fb', border: '2px solid #2a6db5', borderRadius: 8, padding: '12px 16px', margin: '4px 0 16px', fontSize: 16, lineHeight: 1.5, color: '#163d66' }}>
+              <strong>You are not done until you press "I finished"</strong> on the last page of the survey.
+              That button submits your answers. Closing the survey tab before you press it does not count.
+            </div>
+          )}
+          <ul style={{ color: '#555', lineHeight: 1.7, paddingLeft: 20 }}>
+            <li>The survey opens in a new browser tab.</li>
+            <li>You can take it once. After you press "I finished", you can close that tab; this page then shows Completed.</li>
+          </ul>
+        </>
       ) : (
         <ul style={{ color: '#555', lineHeight: 1.7, paddingLeft: 20 }}>
           <li>The activity opens in a new browser tab, so you have the whole window to work in.</li>
@@ -213,7 +224,7 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
         {status === null && 'Checking your progress…'}
         {status?.status === 'not_started' && (survey ? 'Not started.' : 'You have not started yet.')}
         {status?.status === 'in_progress' && (survey
-          ? 'You have opened the survey. Finish it in the other tab.'
+          ? 'You have opened the survey. Finish it in the other tab, and press "I finished" on its last page.'
           : `In progress: you are at the ${PHASE_LABEL[status.phaseReached ?? 1] ?? 'activity'} stage.`)}
         {completed && <>
           <strong>Completed.</strong>
