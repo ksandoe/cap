@@ -17,7 +17,7 @@ Qualtrics' menus move around; the element names below are what to look for, not 
    ```
 
    Put the result in the AWS secret `cap/prod/app` as `SURVEY_SERVICE_SECRET`, and in the two Web Service elements below. Nowhere else: not in the repository, a ticket, an email or a chat. Anyone who can edit the survey can read it, so keep edit rights to the research team.
-3. **The survey exists in CAP:** admin app, Authoring → Surveys, with the survey's anonymous link as its address. The survey assignment in Canvas has been launched once and the survey chosen on the setup page.
+3. **The survey exists in CAP:** admin app, Instructor → Activities → Add activity → Qualtrics survey, with the survey's anonymous link as its address (an existing survey made on the old Authoring → Surveys page: Make it an activity). The survey assignment in Canvas has been launched once and the survey chosen on the setup page.
 
 ## The survey flow
 

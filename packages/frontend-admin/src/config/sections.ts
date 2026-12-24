@@ -24,7 +24,6 @@ export const SECTIONS: Section[] = [
     links: [
       { label: 'Modules',                  to: '/author/recipes'  },
       { label: 'New module — AI-assisted', to: '/author/generate' },
-      { label: 'Surveys',                  to: '/author/surveys'  },
     ],
   },
   {
@@ -32,8 +31,8 @@ export const SECTIONS: Section[] = [
     role: 'instructor',
     blurb: 'Monitor module activity, review session transcripts and evaluations, manage retries.',
     links: [
+      { label: 'Activities',         to: '/instructor/activities' },
       { label: 'Canvas assignments', to: '/instructor/assignments' },
-      { label: 'Passing thresholds', to: '/instructor/thresholds' },
       { label: 'Evaluation records', to: '/instructor/evaluations' },
       { label: 'Modules',            to: '/instructor/modules',    soon: true },
       { label: 'Validation log',     to: '/instructor/validation', soon: true },

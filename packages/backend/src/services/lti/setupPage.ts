@@ -24,7 +24,7 @@ import { recipeDb } from '../../db/recipeDb';
 import { logger } from '../eventLogger';
 import { EVENTS, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import { linkRef } from './activityBinding';
-import { readyModules } from '../assessment/moduleReadiness';
+import { offeredActivities } from '../activity/activityCatalog';
 
 export const SETUP_TTL_SECONDS = 1800;
 const AUD = 'cap-lti-setup';
@@ -76,18 +76,19 @@ const page = (title: string, body: string) => `<!doctype html>
 
 /** The activities a course may still choose, and those already used by another assignment there. */
 async function choices(platformKey: string, linkKey: string, testMode: boolean) {
-  const [modules, inCourse] = await Promise.all([
-    recipeDb.listActiveModules(),
+  // The activities instructors made on the Activities page, ready ones only (WP8 part B), plus
+  // the lifecycle test activity in a test course.
+  const [offered, inCourse, testRecipe] = await Promise.all([
+    offeredActivities(),
     bindingDb.listForContext(platformKey, contextPart(linkKey)),
+    testMode ? recipeDb.getActiveRecipe(TEST_LIFECYCLE_MODULE_ID) : Promise.resolve(null),
   ]);
+  const modules = testRecipe ? [...offered, { moduleId: TEST_LIFECYCLE_MODULE_ID, moduleTitle: testRecipe.moduleTitle }] : offered;
   const usedBy = new Map<string, string>();
   for (const r of inCourse) {
     if (r.linkKey !== linkKey && r.activityId && !r.linkKey.startsWith('#')) usedBy.set(r.activityId, r.resourceLinkTitle ?? 'another assignment');
   }
-  // The lifecycle test activity is offered in test courses only, and a module without
-  // fixed check-in questions is not offered at all (WP8 part A).
-  const offered = await readyModules(modules.filter(m => testMode || m.moduleId !== TEST_LIFECYCLE_MODULE_ID));
-  return offered.map(m => ({ ...m, usedBy: usedBy.get(m.moduleId) }));
+  return modules.map(m => ({ ...m, usedBy: usedBy.get(m.moduleId) }));
 }
 
 export async function renderPicker(ticket: string, t: SetupTicket, error?: string): Promise<string> {

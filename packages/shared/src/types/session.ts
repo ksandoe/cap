@@ -31,7 +31,10 @@ export interface Session {
   // Identity
   sessionId:            string;     // PK — uuid
   tempUserId:           string;     // 'tempuser_<uuid>' — no PII
-  moduleId:             string;
+  moduleId:             string;     // the activity ID (WP8 part B); legacy activities share their module's ID
+  /** The authored module this session's recipe comes from (WP8 part B). Absent on sessions
+   *  started before then: the recipe is then the one whose module ID is `moduleId`. */
+  recipeModuleId?:      string;
   recipeId:             string;
   recipeVersion:        number;
 

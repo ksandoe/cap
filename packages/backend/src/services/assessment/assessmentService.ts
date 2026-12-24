@@ -17,7 +17,7 @@ import { Request, Response } from 'express';
 import { sessionDb }     from '../../db/sessionDb';
 import { recipeDb }      from '../../db/recipeDb';
 import { evalDb }        from '../../db/evalDb';
-import { moduleConfigDb, DEFAULT_THRESHOLDS } from '../../db/moduleConfigDb';
+import { moduleConfigDb, DEFAULT_THRESHOLDS, sessionRecipeId } from '../../db/moduleConfigDb';
 import { compileContext } from './contextCompiler';
 import { platformConfigDb } from '../../db/platformConfigDb';
 import { callModel, extractJson } from './llmProvider';
@@ -50,7 +50,7 @@ export async function generateCheckinQuestions(req: Request, res: Response): Pro
   const { sessionId } = req.session!;
   const session = await sessionDb.getSession(sessionId);
   if (!session) { res.status(404).json({ error: 'SESSION_NOT_FOUND' }); return; }
-  const recipe = await recipeDb.getActiveRecipe(session.moduleId);
+  const recipe = await recipeDb.getActiveRecipe(sessionRecipeId(session));
   const fixed = fixedCheckinQuestions(recipe);
   if (!fixed) {
     logger.warn(EVENTS.CHECKIN_NOT_READY, { moduleId: session.moduleId });
@@ -83,7 +83,7 @@ export async function processConversationTurn(req: Request, res: Response): Prom
   const session = await sessionDb.getSession(sessionId);
   if (!session) { res.status(404).json({ error: 'SESSION_NOT_FOUND' }); return; }
   touch(sessionId);
-  const recipe  = await recipeDb.getActiveRecipe(session.moduleId);
+  const recipe  = await recipeDb.getActiveRecipe(sessionRecipeId(session));
   const prior   = await priorEvaluation(session);
   const rubric  = await platformConfigDb.rubric();
   const { checkoutSystemPrompt } = compileContext(recipe!, session, prior, rubric);
@@ -120,7 +120,7 @@ export async function generateEvaluation(req: Request, res: Response): Promise<v
   const session = await sessionDb.getSession(sessionId);
   if (!session) { res.status(404).json({ error: 'SESSION_NOT_FOUND' }); return; }
   touch(sessionId);
-  const recipe  = await recipeDb.getActiveRecipe(session.moduleId);
+  const recipe  = await recipeDb.getActiveRecipe(sessionRecipeId(session));
   const rubric  = await platformConfigDb.rubric();
   const { evaluationSystemPrompt } = compileContext(recipe!, session, undefined, rubric);
 

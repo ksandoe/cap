@@ -6,14 +6,16 @@
  *   /instructor/sessions/:sessionId      → transcript + evaluation review
  *   /instructor/validation               → recipe validation log
  *   /instructor/assignments              → which activity each Canvas assignment opens (A7)
+ *   /instructor/activities               → the activities instructors create (WP8 part B); the old
+ *                                          /instructor/thresholds and /author/surveys lead here
  */
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppShell }           from '../../components/layout/AppShell';
 import { ModuleListPage }     from './ModuleListPage';
 import { SessionListPage }    from './SessionListPage';
 import { TranscriptPage }     from './TranscriptPage';
 import { ValidationLogPage }  from './ValidationLogPage';
-import { ThresholdsPage }     from './ThresholdsPage';
+import { ActivitiesPage }     from './ActivitiesPage';
 import { AssignmentsPage }    from './AssignmentsPage';
 import { EvaluationsPage, EvaluationDetailPage } from './EvaluationsPage';
 
@@ -25,7 +27,8 @@ export function InstructorLayout() {
         <Route path="modules/:moduleId"          element={<SessionListPage />} />
         <Route path="sessions/:sessionId"        element={<TranscriptPage />} />
         <Route path="validation"                 element={<ValidationLogPage />} />
-        <Route path="thresholds"                 element={<ThresholdsPage />} />
+        <Route path="activities"                 element={<ActivitiesPage />} />
+        <Route path="thresholds"                 element={<Navigate to="/instructor/activities" replace />} />
         <Route path="assignments"                element={<AssignmentsPage />} />
         <Route path="evaluations"                element={<EvaluationsPage />} />
         <Route path="evaluations/:attemptId"     element={<EvaluationDetailPage />} />

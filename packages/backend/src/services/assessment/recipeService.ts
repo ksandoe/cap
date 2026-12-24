@@ -8,14 +8,41 @@ import { compileContext } from './contextCompiler';
 import { callModel, extractJson } from './llmProvider';
 import { LLM_MODE }       from '../../config/env';
 import { mockCheckinQuestions } from './mockAi';
-import { moduleConfigDb } from '../../db/moduleConfigDb';
+import { moduleConfigDb, recipeIdOf } from '../../db/moduleConfigDb';
 import { needsCheckin, hasValidCheckin } from './moduleReadiness';
 import { normalizeCheckinOptions, validateCheckinQuestions, cleanCheckinQuestions } from '@cap/shared';
 
+/** Admin: the active recipe of a module, by module ID (authoring). */
 export async function getRecipe(req: Request, res: Response): Promise<void> {
   const recipe = await recipeDb.getActiveRecipe(req.params.moduleId);
   if (!recipe) { res.status(404).json({ error: 'RECIPE_NOT_FOUND' }); return; }
   res.json(recipe);
+}
+
+/**
+ * Student: GET /recipe/:activityId — the recipe the activity uses (WP8 part B). The ID is an
+ * activity: its module's active recipe is returned with the activity's title and description in
+ * place of the module's. A survey activity made on the Activities page has no recipe; it gets a
+ * minimal one holding its title and description, which is all the landing page reads.
+ */
+export async function getActivityRecipe(req: Request, res: Response): Promise<void> {
+  const activityId = req.params.moduleId;
+  const cfg = await moduleConfigDb.getConfig(activityId);
+  const recipe = await recipeDb.getActiveRecipe(recipeIdOf(cfg, activityId));
+  const title = cfg.title?.trim();
+  const description = cfg.description?.trim();
+  if (!recipe) {
+    if (cfg.source !== 'survey' || !title) { res.status(404).json({ error: 'RECIPE_NOT_FOUND' }); return; }
+    res.json({ moduleId: activityId, moduleTitle: title, moduleDescription: description ?? '',
+      learningOutcomes: [], keyConcepts: [], parameters: [], steps: [], probingRules: [], vagueAnswerTriggers: [] });
+    return;
+  }
+  res.json({
+    ...recipe,
+    moduleId: activityId,
+    ...(title ? { moduleTitle: title } : {}),
+    ...(description ? { moduleDescription: description } : {}),
+  });
 }
 
 /**

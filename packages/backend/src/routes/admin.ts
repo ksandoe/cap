@@ -33,6 +33,7 @@
  * GET  /admin/irb-config/:id       → IRB config (admin)
  * POST /admin/irb-config           → save IRB config (admin)
  *
+ * /admin/activities[/:id[/retire|/adopt]] → the Activities page (instructor, WP8 part B)
  * /admin/authoring/*               → v3 guided authoring (author):
  *   drafts CRUD, :id/publish, extract-text (file→text), generate (AI draft)
  */
@@ -50,6 +51,7 @@ import { handleAuthConfig, handleCognitoSignIn, handleDevSignIn, handleMe } from
 import * as accounts from '../services/admin/accountService';
 import * as bindings from '../services/admin/bindingService';
 import * as surveys from '../services/admin/surveyAdminService';
+import * as activities from '../services/admin/activityAdminService';
 
 export const adminRouter = asyncRouter();
 
@@ -109,7 +111,14 @@ adminRouter.post('/bindings',                    requireRole(['instructor']), bi
 adminRouter.post('/bindings/unbind',             requireRole(['instructor']), bindings.unbindHandler);
 // Test courses (docs/decisions/2026-12-test-mode.md): loosens the rules for a course, so admins only
 adminRouter.post('/test-courses',                requireRole(['admin']), bindings.setTestCourseHandler);
-// Survey activities (WP7 S2): authors create activities
+// Activities (WP8 part B): instructors create them from authored modules or Qualtrics surveys
+adminRouter.get( '/activities',                  requireRole(['instructor']), activities.listActivitiesHandler);
+adminRouter.post('/activities',                  requireRole(['instructor']), activities.createActivityHandler);
+adminRouter.get( '/activities/:id',              requireRole(['instructor']), activities.getActivityHandler);
+adminRouter.put( '/activities/:id',              requireRole(['instructor']), activities.updateActivityHandler);
+adminRouter.post('/activities/:id/retire',       requireRole(['instructor']), activities.retireActivityHandler);
+adminRouter.post('/activities/:id/adopt',        requireRole(['instructor']), activities.adoptActivityHandler);
+// Survey activities (WP7 S2): superseded by /activities (WP8); kept for one release
 adminRouter.get( '/surveys',                     requireRole(['author']), surveys.listSurveys);
 adminRouter.post('/surveys',                     requireRole(['author']), surveys.saveSurvey);
 // Platform settings — master rubric override.
