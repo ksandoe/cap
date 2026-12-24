@@ -19,6 +19,7 @@ Each module has its own check-in questionnaire, stored on the recipe (`Recipe.ch
 ## Rollout notes
 
 - **Deploying does not change a deployed module.** The deployed Sales recipe has no fixed questions until either (a) Parand publishes a new version with them from the admin app, or (b) someone re-seeds `sim-sales-process` (`SEED_ONLY_MODULE=sim-sales-process`), which overwrites version 1 and does not touch a higher version Parand has published. A local development store that predates this change gets the questions added on the next start.
+- **Deployed 2026-12-24 (WP8):** both deployed Sales modules (`sim-sales-process` and `demo-sales-process`, version 1) now carry the seven drafted questions, added just before part A made them required (record in `docs/work-packages/wp8-instructor-activities.md`). Parand's review of the wording is still owed.
 - **Publishing from the wizard used to drop any field it did not list.** The new field is now carried through, with a test that fails without that.
 
 ## Proposed, not built
