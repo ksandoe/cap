@@ -23,6 +23,7 @@ interface ModuleGroup {
   versions:    number;
   activeVersion: number;
   updatedAt:   string;
+  incomplete:  boolean;
 }
 
 export function RecipeListPage() {
@@ -51,6 +52,8 @@ export function RecipeListPage() {
             versions:      rs.length,
             activeVersion: active.version,
             updatedAt:     active.updatedAt,
+            // No check-in questions (WP8 part A): not offered to instructors, does not start.
+            incomplete:    !!active.incomplete,
           };
         }));
       })
@@ -162,6 +165,12 @@ export function RecipeListPage() {
               <code>{g.moduleId}</code> · v{g.activeVersion} active · {g.versions} version{g.versions === 1 ? '' : 's'} ·
               updated {new Date(g.updatedAt).toLocaleString()}
             </div>
+            {g.incomplete && (
+              <div style={{ fontSize: 13, color: '#a33', marginTop: 4 }}>
+                <strong>Incomplete: no check-in questions.</strong> Students can't start it and instructors
+                can't choose it. Open it with Maintain, add them on the Conversation guidance step, and publish.
+              </div>
+            )}
           </div>
           <Link to={`/author/modules/${encodeURIComponent(g.moduleId)}`}
             style={{ padding: '8px 18px', border: '1px solid #1e6b34', color: '#1e6b34',

@@ -8,6 +8,8 @@ import { compileContext } from './contextCompiler';
 import { callModel, extractJson } from './llmProvider';
 import { LLM_MODE }       from '../../config/env';
 import { mockCheckinQuestions } from './mockAi';
+import { moduleConfigDb } from '../../db/moduleConfigDb';
+import { needsCheckin, hasValidCheckin } from './moduleReadiness';
 import { normalizeCheckinOptions, validateCheckinQuestions, cleanCheckinQuestions } from '@cap/shared';
 
 export async function getRecipe(req: Request, res: Response): Promise<void> {
@@ -16,18 +18,35 @@ export async function getRecipe(req: Request, res: Response): Promise<void> {
   res.json(recipe);
 }
 
-/** GET /recipe — all recipe versions across modules (Admin App list page). */
+/**
+ * GET /recipe — all recipe versions across modules (Admin App list page). An active version
+ * that needs check-in questions and has no valid ones carries `incomplete: true` (WP8 part A):
+ * it is not offered to instructors and does not start for students until fixed.
+ */
 export async function listAllRecipes(_req: Request, res: Response): Promise<void> {
-  res.json({ recipes: await recipeDb.listAllRecipes() });
+  const recipes = await recipeDb.listAllRecipes();
+  const out = await Promise.all(recipes.map(async (r: any) => {
+    if (!r.isActive) return r;
+    const incomplete = needsCheckin(r.moduleId, await moduleConfigDb.getConfig(r.moduleId)) && !hasValidCheckin(r);
+    return incomplete ? { ...r, incomplete: true } : r;
+  }));
+  res.json({ recipes: out });
 }
 
 export async function upsertRecipe(req: Request, res: Response): Promise<void> {
   const body = { ...req.body };
-  // A fixed check-in questionnaire goes to every student, so a malformed one is
-  // refused here instead of being found by a student. An empty list means "no
-  // fixed questionnaire" and is stored as absent.
+  // Check-in questions are required (WP8 part A): students never get generated ones, so a
+  // module saved without them could not be used. Surveys and the lifecycle test have no
+  // check-in. A malformed questionnaire is refused here instead of being found by a student.
+  const empty = body.checkinQuestions === undefined
+    || (Array.isArray(body.checkinQuestions) && body.checkinQuestions.length === 0);
+  const moduleId = typeof body.moduleId === 'string' ? body.moduleId : '';
+  if (empty && needsCheckin(moduleId, await moduleConfigDb.getConfig(moduleId))) {
+    res.status(400).json({ error: 'CHECKIN_REQUIRED', problems: ['Check-in questions are required.'] });
+    return;
+  }
   if (body.checkinQuestions !== undefined) {
-    if (Array.isArray(body.checkinQuestions) && body.checkinQuestions.length === 0) {
+    if (empty) {
       delete body.checkinQuestions;
     } else {
       const problems = validateCheckinQuestions(body.checkinQuestions);

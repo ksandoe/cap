@@ -192,3 +192,37 @@ export function cleanCheckinQuestions(questions: CheckinQuestion[]): CheckinQues
     ...(q.responseType !== 'short_text' && q.options ? { options: q.options.map(o => String(o).trim()) } : {}),
   }));
 }
+
+/**
+ * Turns the model's check-in draft into questions an author can edit: known answer
+ * types only (anything else becomes short text), options as display strings, a theme
+ * only when it is one of the three, and keys made safe and unique. Used when a module
+ * is generated (the server drafts its check-in) and by the editor's "Generate a draft"
+ * button, so both produce the same shape. The result still goes through
+ * validateCheckinQuestions before it can be published.
+ */
+export function checkinDraftFromModel(list: unknown): CheckinQuestion[] {
+  if (!Array.isArray(list)) return [];
+  const taken = new Set<string>();
+  const keyFor = (raw: unknown, i: number): string => {
+    let base = String(raw ?? '').toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 50);
+    if (!base) base = `q_${i + 1}`;
+    let key = base, n = 2;
+    while (taken.has(key)) key = `${base}_${n++}`;
+    taken.add(key);
+    return key;
+  };
+  return list.slice(0, CHECKIN_LIMITS.maxQuestions).map((raw, i): CheckinQuestion => {
+    const q = (raw ?? {}) as Record<string, unknown>;
+    const responseType = q.responseType === 'likert' || q.responseType === 'multiple_choice' ? q.responseType : 'short_text';
+    const options = responseType === 'short_text' ? undefined : normalizeCheckinOptions(q.options);
+    const theme = q.theme === 'past' || q.theme === 'present' || q.theme === 'future' ? q.theme : undefined;
+    return {
+      questionKey: keyFor(q.questionKey, i),
+      questionText: String(q.questionText ?? ''),
+      responseType,
+      ...(theme ? { theme } : {}),
+      ...(options ? { options } : {}),
+    };
+  });
+}

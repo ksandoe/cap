@@ -24,6 +24,7 @@ import { recipeDb } from '../../db/recipeDb';
 import { logger } from '../eventLogger';
 import { EVENTS, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import { linkRef } from './activityBinding';
+import { readyModules } from '../assessment/moduleReadiness';
 
 export const SETUP_TTL_SECONDS = 1800;
 const AUD = 'cap-lti-setup';
@@ -83,10 +84,10 @@ async function choices(platformKey: string, linkKey: string, testMode: boolean) 
   for (const r of inCourse) {
     if (r.linkKey !== linkKey && r.activityId && !r.linkKey.startsWith('#')) usedBy.set(r.activityId, r.resourceLinkTitle ?? 'another assignment');
   }
-  // The lifecycle test activity is offered in test courses only.
-  return modules
-    .filter(m => testMode || m.moduleId !== TEST_LIFECYCLE_MODULE_ID)
-    .map(m => ({ ...m, usedBy: usedBy.get(m.moduleId) }));
+  // The lifecycle test activity is offered in test courses only, and a module without
+  // fixed check-in questions is not offered at all (WP8 part A).
+  const offered = await readyModules(modules.filter(m => testMode || m.moduleId !== TEST_LIFECYCLE_MODULE_ID));
+  return offered.map(m => ({ ...m, usedBy: usedBy.get(m.moduleId) }));
 }
 
 export async function renderPicker(ticket: string, t: SetupTicket, error?: string): Promise<string> {
@@ -111,6 +112,12 @@ ${error ? `<p class="error">${esc(error)}</p>` : ''}
 }
 
 /** What a student sees on an unmapped assignment outside a test course. No ticket, no choices. */
+/** A launch of a module that has no fixed check-in questions yet (WP8 part A). */
+export function renderNotReady(): string {
+  return page('Not ready yet', `<h1>This activity isn't ready yet</h1>
+<p>It's still being prepared. Please check back later, or let your instructor know.</p>`);
+}
+
 export function renderNotSetUp(): string {
   return page('Not set up yet', `<h1>This assignment isn't set up yet</h1>
 <p>Your instructor hasn't connected this assignment to its activity yet. Please try again later, or let your instructor know.</p>`);

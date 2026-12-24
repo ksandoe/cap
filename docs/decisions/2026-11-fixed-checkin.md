@@ -1,14 +1,14 @@
 # Decision: a fixed check-in questionnaire per module (stage 1 of a cumulative profile)
 
-**Date:** 2026-11-27. Requested by Kent. **Status:** stage 1 built (this change). Stages 2 and 3 are proposals and need David and the IRB before anyone builds them.
+**Date:** 2026-11-27. Requested by Kent. **Status:** stage 1 built (this change). **Updated 2026-12-24 (WP8 part A):** check-in questions are now required; the per-student fallback below is removed (`docs/decisions/2026-12-instructor-activities.md` §3). Stages 2 and 3 are proposals and need David and the IRB before anyone builds them.
 
 ## Decided and built (stage 1)
 
 Each module has its own check-in questionnaire, stored on the recipe (`Recipe.checkinQuestions`). Every student gets exactly those questions, in that order, on every attempt, including a repeat of the module. No model call is made at check-in for such a module.
 
-- **Authoring.** In the admin wizard, Conversation guidance now has a Check-in questions editor: generate a draft with the AI, edit the wording, options, order, theme and type, add or remove questions, publish. "Stop using fixed questions" goes back to the old behavior.
+- **Authoring.** In the admin wizard, Conversation guidance now has a Check-in questions editor: generate a draft with the AI, edit the wording, options, order, theme and type, add or remove questions, publish. *Since 2026-12-24, generating a module drafts them too, Publish requires them, and "Stop using fixed questions" is gone.*
 - **Question keys.** A question's key stays the same when its wording is edited, because answers are recorded against the key. The editor says so and advises adding a new question when the meaning changes.
-- **Fallback.** A module with no fixed questions still gets questions generated per session, as before. So does a module whose stored questions fail validation, and the server logs `CHECKIN_QUESTIONS_INVALID`.
+- **Fallback (removed 2026-12-24).** A module with no fixed questions used to get questions generated per session. Now it is *incomplete*: it is not offered and does not start, and a session that somehow reaches check-in without them gets `409 CHECKIN_NOT_READY`. Stored questions that fail validation count as none, and the server logs `CHECKIN_QUESTIONS_INVALID`.
 - **Validation** (`validateCheckinQuestions` in `@cap/shared`): at most 12 questions, unique keys, text up to 300 characters, likert and multiple choice need 2 to 8 distinct options, short text has none. The admin app checks it before publishing, and the server checks it on publish and on recipe save, so a malformed set never reaches students.
 - **The Sales module** is seeded with seven drafted questions (past 3, present 2, future 2), using the themes the model used to be asked for. Parand owns the final wording.
 

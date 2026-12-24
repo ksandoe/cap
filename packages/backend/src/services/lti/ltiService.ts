@@ -18,7 +18,8 @@ import { EVENTS }            from '@cap/shared';
 import { randomBytes }       from 'crypto';
 import { issueLoginState, verifyLaunch, LaunchRefused } from './launchVerification';
 import { resolveActivity } from './activityBinding';
-import { issueSetupTicket, renderPicker, renderNotSetUp } from './setupPage';
+import { issueSetupTicket, renderPicker, renderNotSetUp, renderNotReady } from './setupPage';
+import { ActivityNotReady } from '../assessment/moduleReadiness';
 import { contextPart } from '../../db/bindingDb';
 import { isStaffLaunch, isTestCourse } from './testMode';
 
@@ -226,6 +227,11 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
     const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:3000';
     res.redirect(`${frontendUrl}${launchLandingPath()}?token=${sessionToken}&phase=${redirectPhase}`);
   } catch (err) {
+    if (err instanceof ActivityNotReady) {
+      // Logged as ACTIVITY_NOT_READY by createSession; nothing was created.
+      res.send(renderNotReady());
+      return;
+    }
     if (err instanceof LaunchRefused) {
       // The reason names which check failed; never the token, state, subject or an address.
       logger.warn(EVENTS.LTI_LAUNCH_FAILED, { reason: err.reason, ref });

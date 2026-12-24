@@ -94,13 +94,22 @@ function seedParams(): void {
 
 function seedRecipe(): void {
   const recipes = table('cap-recipes');
-  if (recipes.some(r => r.moduleId === DEMO_MODULE_ID)) return;
+  const existing = recipes.filter(r => r.moduleId === DEMO_MODULE_ID);
+  if (existing.length) {
+    // Check-in questions became required (WP8 part A). A local store made before then gets
+    // them on its seeded version 1, as the simulation module did in November.
+    const seeded = existing.find(r => r.version === 1 && r.isActive);
+    if (seeded && !seeded.checkinQuestions) seeded.checkinQuestions = SIM_CHECKIN_QUESTIONS;
+    return;
+  }
   const now = new Date().toISOString();
   recipes.push({
     recipeId:          uuidv4(),
     version:           1,
     moduleId:          DEMO_MODULE_ID,
     moduleTitle:       'The Sales Process',
+    // The same exercise as the simulation module, so the same check-in questions.
+    checkinQuestions:  SIM_CHECKIN_QUESTIONS,
     moduleDescription:
       'Philly Bikes, a prospective customer, wants pricing on two bicycle models. ' +
       'Students work the SAP sales document flow — Inquiry, Quotation, and Sales ' +

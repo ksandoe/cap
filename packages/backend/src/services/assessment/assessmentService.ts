@@ -5,7 +5,7 @@
  * is never exposed to the browser.
  *
  * Three call types:
- *   1. generateCheckinQuestions  — one-shot, returns structured question list
+ *   1. generateCheckinQuestions  — serves the module's fixed questions (no model call since WP8)
  *   2. processConversationTurn   — stateless; full history sent each turn
  *   3. generateEvaluation        — one-shot, returns structured Evaluation object
  *
@@ -23,11 +23,10 @@ import { platformConfigDb } from '../../db/platformConfigDb';
 import { callModel, extractJson } from './llmProvider';
 import { logger }        from '../eventLogger';
 import {
-  EVENTS, Evaluation, Recipe, CheckinQuestion,
-  normalizeCheckinOptions, validateCheckinQuestions,
+  EVENTS, Evaluation,
 } from '@cap/shared';
 import { LLM_MODE }      from '../../config/env';
-import { mockCheckinQuestions, mockConversationTurn, mockEvaluation } from './mockAi';
+import { mockConversationTurn, mockEvaluation } from './mockAi';
 
 const MOCK_AI = LLM_MODE === 'mock';
 
@@ -38,53 +37,28 @@ function touch(sessionId: string) {
     .catch(() => { /* non-fatal */ });
 }
 
-/**
- * The module's fixed check-in questionnaire, or null when it has none (the
- * questions are then generated per session). A stored questionnaire that does
- * not pass validation is ignored, not served: it can only get here by a direct
- * database edit, and a student must never see a malformed question.
- */
-export function fixedCheckinQuestions(recipe: Recipe | null | undefined): CheckinQuestion[] | null {
-  const stored = recipe?.checkinQuestions;
-  if (!Array.isArray(stored) || stored.length === 0) return null;
-  if (validateCheckinQuestions(stored).length > 0) {
-    logger.warn(EVENTS.CHECKIN_QUESTIONS_INVALID, { moduleId: recipe!.moduleId, version: recipe!.version });
-    return null;
-  }
-  return stored.map(q => ({ ...q, options: normalizeCheckinOptions(q.options) }));
-}
+import { fixedCheckinQuestions } from './moduleReadiness';
+export { fixedCheckinQuestions };
 
+/**
+ * POST /assessment/checkin-questions — the module's fixed check-in questions.
+ * Questions are written during authoring (WP8 part A); a student never causes a model
+ * call here. A module without them is incomplete and cannot be launched, so a 409 here
+ * means a session that started before the module lost them (or a direct database edit).
+ */
 export async function generateCheckinQuestions(req: Request, res: Response): Promise<void> {
   const { sessionId } = req.session!;
   const session = await sessionDb.getSession(sessionId);
   if (!session) { res.status(404).json({ error: 'SESSION_NOT_FOUND' }); return; }
-  const recipe  = await recipeDb.getActiveRecipe(session.moduleId);
-
-  // A module with a fixed questionnaire gives every student exactly those
-  // questions, in order, with no model call. Only a module without one falls
-  // back to generating questions per session.
+  const recipe = await recipeDb.getActiveRecipe(session.moduleId);
   const fixed = fixedCheckinQuestions(recipe);
-  if (fixed) { res.json({ questions: fixed, fixed: true }); return; }
-
-  const { checkinSystemPrompt } = compileContext(recipe!, session);
-
-  const raw = MOCK_AI
-    ? mockCheckinQuestions()
-    : await callModel(checkinSystemPrompt, [
-        { role: 'user', content: 'Generate the check-in questions now.' },
-      ], { json: true });
-
-  try {
-    const parsed = extractJson<any>(raw);
-    const list: any[] = (Array.isArray(parsed) ? parsed : parsed.questions) ?? [];
-    // The model emits options in varying shapes (object/numbers/strings)
-    // despite the prompt schema — normalize to string[] here so clients
-    // never see another form (white-screen bug: .map/.trim on non-strings).
-    const questions = list.map(q => ({ ...q, options: normalizeCheckinOptions(q.options) }));
-    res.json({ questions });
-  } catch {
-    res.status(500).json({ error: 'Failed to parse check-in questions from AI response.' });
+  if (!fixed) {
+    logger.warn(EVENTS.CHECKIN_NOT_READY, { moduleId: session.moduleId });
+    res.status(409).json({ error: 'CHECKIN_NOT_READY',
+      message: "This activity isn't ready yet: its check-in questions haven't been written. Check back later." });
+    return;
   }
+  res.json({ questions: fixed, fixed: true });
 }
 
 // Lines where the model appears to leak an "ideal answer" (the prompt-

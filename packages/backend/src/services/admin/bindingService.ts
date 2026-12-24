@@ -21,6 +21,7 @@ import { recipeDb } from '../../db/recipeDb';
 import { logger } from '../eventLogger';
 import { EVENTS } from '@cap/shared';
 import { linkRef } from '../lti/activityBinding';
+import { moduleReady, readyModules } from '../assessment/moduleReadiness';
 
 const bad = (res: Response, status: number, code: string, message: string) =>
   void res.status(status).json({ error: { code, message } });
@@ -49,7 +50,9 @@ export async function listBindingsHandler(_req: Request, res: Response): Promise
     }))
     .sort((a, b) => String(b.lastSeenAt ?? '').localeCompare(String(a.lastSeenAt ?? '')));
   res.json({
-    bindings, activities: modules,
+    // Only modules that are ready may be chosen; a module without fixed check-in questions
+    // is incomplete (WP8 part A). Titles above still cover every module.
+    bindings, activities: await readyModules(modules),
     // Test mode (docs/decisions/2026-12-test-mode.md): CAP_MODE=test makes every course a test course.
     serverMode: serverMode(),
     testCourses: testCourses.map(t => ({
@@ -84,6 +87,8 @@ export async function bindHandler(req: Request, res: Response): Promise<void> {
 
   const modules = await recipeDb.listActiveModules();
   if (!modules.some(m => m.moduleId === activityId)) return bad(res, 400, 'UNKNOWN_ACTIVITY', 'That activity does not exist or is not published.');
+  if (!(await moduleReady(activityId)))
+    return bad(res, 400, 'ACTIVITY_NOT_READY', 'That module has no check-in questions yet, so it cannot be used. An author must add them and publish it.');
 
   const current = await bindingDb.get(platformKey, linkKey);
   if (!current) return bad(res, 404, 'NOT_FOUND', 'CAP has not seen a launch from that placement yet. Launch it once from Canvas first.');
