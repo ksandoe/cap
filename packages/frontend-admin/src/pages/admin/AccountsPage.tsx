@@ -13,7 +13,7 @@ import { input, lbl, smallBtn } from '../../components/authoring/editors';
 
 const ROLES: { role: AdminRole; what: string }[] = [
   { role: 'admin',      what: 'Runs the platform: accounts, settings, SAP account pool, audit log, grade retry. Does not include the three below.' },
-  { role: 'instructor', what: 'Student sessions and transcripts, retries, reviews, passing thresholds, de-identified evaluations.' },
+  { role: 'instructor', what: 'Activities (what Canvas assignments open, with their passing thresholds), Canvas assignments, de-identified evaluations, reviews.' },
   { role: 'researcher', what: 'De-identified research data, consent and export.' },
   { role: 'author',     what: 'Writes and publishes modules and recipes.' },
 ];

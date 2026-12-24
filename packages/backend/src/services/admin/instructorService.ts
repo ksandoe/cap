@@ -28,7 +28,8 @@ export async function listEvaluations(req: Request, res: Response): Promise<void
       const ev = r.evaluation as any;
       return {
         attemptId:     r.attemptId,
-        moduleId:      r.moduleId,
+        moduleId:      r.moduleId,                            // the activity (WP8 part B)
+        recipeModuleId: r.recipeModuleId ?? r.moduleId,       // its module
         recipeVersion: r.recipeVersion,
         attemptNumber: r.attemptNumber,
         completedAt:   r.completedAt,

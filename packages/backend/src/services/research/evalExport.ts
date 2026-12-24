@@ -52,7 +52,11 @@ export async function scanAll(send: SendScan, tableName: string): Promise<Record
 export interface Turn { index: number; role: string; content: string; words: number }
 export interface Attempt {
   attemptId:     string;
+  /** The activity (WP8 part B). Several activities can use one module; see recipeModuleId. */
   moduleId:      string;
+  /** The authored module the activity used. Records made before WP8 part B have none: their
+   *  module is their activity ID. */
+  recipeModuleId: string;
   recipeVersion: number | null;
   attemptNumber: number | null;
   completedAt:   string;
@@ -75,6 +79,7 @@ export function normalizeAttempt(rec: Record<string, any>): Attempt {
   return {
     attemptId:     String(rec.attemptId ?? ''),
     moduleId:      String(rec.moduleId ?? ''),
+    recipeModuleId: String(rec.recipeModuleId ?? rec.moduleId ?? ''),
     recipeVersion: num(rec.recipeVersion),
     attemptNumber: num(rec.attemptNumber),
     completedAt:   typeof rec.completedAt === 'string' ? rec.completedAt : '',
@@ -160,7 +165,7 @@ export function buildExtract(rawItems: Record<string, any>[]): Extract {
 
   const dimensionNames = [...new Set(attempts.flatMap(a => a.dimensions.map(d => d.name)))].sort();
   const attemptColumns = [
-    'attemptId', 'moduleId', 'recipeVersion', 'attemptNumber', 'completedAt',
+    'attemptId', 'moduleId', 'recipeModuleId', 'recipeVersion', 'attemptNumber', 'completedAt',
     'overallScore', 'badgeAwarded', 'turns', 'learnerTurns', 'assistantTurns',
     'learnerWords', 'assistantWords', ...dimensionNames.map(n => `dim: ${n}`),
   ];
@@ -169,7 +174,7 @@ export function buildExtract(rawItems: Record<string, any>[]): Extract {
     const assistant = a.turns.filter(t => t.role === 'assistant');
     const score = (name: string) => a.dimensions.find(d => d.name === name)?.score ?? null;
     return [
-      a.attemptId, a.moduleId, a.recipeVersion, a.attemptNumber, a.completedAt,
+      a.attemptId, a.moduleId, a.recipeModuleId, a.recipeVersion, a.attemptNumber, a.completedAt,
       a.overallScore, a.badgeAwarded, a.turns.length, learner.length, assistant.length,
       learner.reduce((s, t) => s + t.words, 0), assistant.reduce((s, t) => s + t.words, 0),
       ...dimensionNames.map(score),

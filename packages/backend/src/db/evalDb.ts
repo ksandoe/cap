@@ -21,7 +21,8 @@ import { localEvalDb } from './localStore';
 
 export interface EvalRecord {
   attemptId:     string;   // sessionId
-  moduleId:      string;
+  moduleId:      string;   // the activity (WP8 part B)
+  recipeModuleId?: string;   // its module; absent on records made before WP8 part B
   recipeVersion: number;
   attemptNumber: number;
   evaluation:    unknown;

@@ -24,6 +24,7 @@ import { recipeDb }             from '../db/recipeDb';
 import { logger }               from '../services/eventLogger';
 import { EVENTS, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import { serverMode }           from '../config/capMode';
+import { loadActivities }       from '../services/activity/activityCatalog';
 
 export const devRouter = asyncRouter();
 
@@ -40,7 +41,11 @@ export const launchpadModules = <M extends { moduleId: string }>(modules: M[]): 
   modules.filter(m => serverMode() === 'test' || m.moduleId !== TEST_LIFECYCLE_MODULE_ID);
 
 devRouter.get('/modules', async (_req: Request, res: Response) => {
-  res.json({ modules: launchpadModules(await recipeDb.listActiveModules()) });
+  // Published modules (legacy activities) and the activities made on the Activities page (WP8 part B).
+  const [modules, { activities }] = await Promise.all([recipeDb.listActiveModules(), loadActivities()]);
+  const ids = new Set(modules.map(m => m.moduleId));
+  const extra = activities.filter(a => !ids.has(a.activityId)).map(a => ({ moduleId: a.activityId, moduleTitle: a.title }));
+  res.json({ modules: launchpadModules([...modules, ...extra]) });
 });
 
 devRouter.get('/launch', async (req: Request, res: Response) => {

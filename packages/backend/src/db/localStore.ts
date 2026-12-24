@@ -608,12 +608,20 @@ function seedSimRecipe(): void {
 }
 
 // The sim module's activity link: kind 'sim' + which simulator assignment.
+// Both seeded Sales modules are also activities on the Activities page (WP8 part B), so a
+// fresh store offers them on the setup page. A row that already exists is left alone: in an
+// older store, making a module an activity is the instructor's step ("Make it an activity").
 function seedSimModuleConfig(): void {
   const t = table('cap-module-config');
-  if (t.some(c => c.moduleId === SIM_MODULE_ID)) return;
-  t.push({
+  const now = new Date().toISOString();
+  if (!t.some(c => c.moduleId === SIM_MODULE_ID)) t.push({
     moduleId: SIM_MODULE_ID, overallMin: 60, dimensionFloor: 40,
     activityKind: 'sim', simAssignmentId: 'pilot-sales-process',
+    source: 'module', title: 'The Sales Process (Simulation)', createdAt: now, createdBy: 'seed',
+  });
+  if (!t.some(c => c.moduleId === DEMO_MODULE_ID)) t.push({
+    moduleId: DEMO_MODULE_ID, overallMin: 60, dimensionFloor: 40,
+    source: 'module', title: 'The Sales Process', createdAt: now, createdBy: 'seed',
   });
 }
 
@@ -809,6 +817,9 @@ export const localModuleConfigDb = {
     const i = t.findIndex(c => c.moduleId === cfg.moduleId);
     if (i >= 0) t[i] = cfg; else t.push(cfg);
     save();
+  },
+  async listConfigs(): Promise<ModuleConfig[]> {
+    return table('cap-module-config').map(c => ({ overallMin: 60, dimensionFloor: 40, ...c }) as ModuleConfig);
   },
 };
 

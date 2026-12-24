@@ -15,11 +15,11 @@
  */
 import { asyncRouter } from '../middleware/asyncRouter';
 import { requireRole } from '../middleware/requireRole';
-import { getRecipe, upsertRecipe, listVersions, previewCheckin, listAllRecipes } from '../services/assessment/recipeService';
+import { getRecipe, getActivityRecipe, upsertRecipe, listVersions, previewCheckin, listAllRecipes } from '../services/assessment/recipeService';
 
-/** Student function: read the active recipe only. */
+/** Student function: read the recipe an activity uses (the ID is an activity, WP8 part B). */
 export const recipeRouter = asyncRouter();
-recipeRouter.get('/:moduleId', getRecipe);
+recipeRouter.get('/:moduleId', getActivityRecipe);
 
 /** Admin function: the authoring surface, author/admin roles. */
 export const recipeAuthoringRouter = asyncRouter();

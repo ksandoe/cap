@@ -1,6 +1,6 @@
 # Work package 8: check-in questions at authoring, and instructor activities
 
-**Status:** agreed with Kent 2026-12-24; part A in progress. Written by Claude as the architect. Who builds which task is Kent's call.
+**Status:** agreed with Kent 2026-12-24. Part A merged 2026-12-24 (PR 120); part B built 2026-12-24 (this PR). Neither is deployed. Written by Claude as the architect. Who builds which task is Kent's call.
 **Design:** `docs/decisions/2026-12-instructor-activities.md`. Read it first: it says what was decided and why, and this page says what to build and how to know it works.
 **Deadline:** before the readiness protocol (target 2027-01-06), so Aliyah tests what students will use, and well before instructors set up assignments for the term (classes begin 2027-01-25).
 
@@ -97,4 +97,6 @@ Update `docs/decisions/2026-11-fixed-checkin.md` (fallback removed), `docs/decis
 
 1. **Before deploying part A,** list the deployed modules and check which have fixed check-in questions. Any without them stop starting for students at deploy; have Parand or Kent publish versions with questions first, or accept that they are unavailable until then.
 2. Deploy both functions. No new table, no new index, no environment variable.
-3. After part B: in the admin app, make the existing modules and the survey activities ("Make it an activity"), and check the dev course's assignments still launch.
+3. After part B: in the admin app, make the existing modules and the survey activities ("Make it an activity" on Instructor → Activities), and check the dev course's assignments still launch. Assignments already mapped to a module keep launching before and after this step; until it is done, the setup page offers nothing but the activities seeded by name.
+4. The admin function's role needs `dynamodb:Scan` on `cap-module-config` (the Activities page lists every row). If the role grants `cap-*` tables already, nothing changes.
+5. `/admin/surveys` and `/admin/module-config` stay for one release and then go; the admin app no longer calls them.

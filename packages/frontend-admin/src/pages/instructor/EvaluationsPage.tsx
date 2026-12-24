@@ -21,10 +21,12 @@ export function EvaluationsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    adminApi.recipe.list().then(({ recipes }) => {
-      const seen = new Map<string, string>();
-      for (const r of recipes) if (r.isActive && !seen.has(r.moduleId)) seen.set(r.moduleId, r.moduleTitle);
-      const mods = [...seen.entries()].map(([moduleId, moduleTitle]) => ({ moduleId, moduleTitle }));
+    // Records are kept per activity (WP8 part B): several activities can use one module.
+    adminApi.admin.activities.list().then(({ activities, legacy }) => {
+      const mods = [
+        ...activities.filter(a => a.source === 'module').map(a => ({ moduleId: a.activityId, moduleTitle: a.title })),
+        ...legacy.filter(l => l.activityKind !== 'survey').map(l => ({ moduleId: l.moduleId, moduleTitle: l.moduleTitle })),
+      ];
       setModules(mods);
       if (mods.length) setSelected(mods[0].moduleId);
     }).catch(e => setError(e.message));
@@ -52,7 +54,7 @@ export function EvaluationsPage() {
           {modules.map(m => <option key={m.moduleId} value={m.moduleId}>{m.moduleTitle} ({m.moduleId})</option>)}
         </select>
       ) : !error && (
-        <p style={{ color: '#888', fontSize: 13, marginBottom: 16 }}>No published modules yet.</p>
+        <p style={{ color: '#888', fontSize: 13, marginBottom: 16 }}>No activities yet.</p>
       )}
 
       {error && <p style={{ color: '#a33' }}>{error}</p>}

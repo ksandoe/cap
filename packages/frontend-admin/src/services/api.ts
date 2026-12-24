@@ -95,9 +95,13 @@ export const adminApi = {
       unbind: (b: { platformKey: string; linkKey: string }) => request<any>('POST', '/admin/bindings/unbind', b),
       testCourse: (b: { platformKey: string; contextPart: string; on: boolean }) => request<any>('POST', '/admin/test-courses', b),
     },
-    surveys: {
-      list: () => request<{ surveys: SurveyActivity[]; hosts: string[] }>('GET', '/admin/surveys'),
-      save: (s: SurveyActivity) => request<{ survey: SurveyActivity }>('POST', '/admin/surveys', s),
+    activities: {
+      list:   () => request<ActivityList>('GET', '/admin/activities'),
+      get:    (id: string) => request<{ activity: ActivityDetail }>('GET', `/admin/activities/${encodeURIComponent(id)}`),
+      create: (a: ActivityInput) => request<{ activityId: string }>('POST', '/admin/activities', a),
+      update: (id: string, a: Partial<ActivityInput>) => request<{ ok: true; changed: string[] }>('PUT', `/admin/activities/${encodeURIComponent(id)}`, a),
+      retire: (id: string, retired: boolean) => request<{ ok: true }>('POST', `/admin/activities/${encodeURIComponent(id)}/retire`, { retired }),
+      adopt:  (id: string) => request<{ activityId: string }>('POST', `/admin/activities/${encodeURIComponent(id)}/adopt`, {}),
     },
     sapPool: {
       status:  ()                     => request<any>('GET',  '/admin/sap-pool/status'),
@@ -126,5 +130,29 @@ export const adminApi = {
   },
 };
 
-/** A survey activity (WP7 S2): a title, a description and the survey's address. */
-export interface SurveyActivity { moduleId: string; moduleTitle: string; moduleDescription: string; surveyAddress: string }
+/** Activities (WP8 part B): what a Canvas assignment opens. */
+export type ActivityStatus = 'ready' | 'retired' | 'module_missing' | 'module_incomplete' | 'sim_unconfigured' | 'survey_unconfigured';
+export interface ActivityRow {
+  activityId: string; source: 'module' | 'survey'; title: string; description: string;
+  recipeModuleId?: string; moduleTitle?: string; moduleVersion?: number;
+  activityKind: 'sim' | 'live' | 'survey'; surveyHost?: string;
+  overallMin: number; dimensionFloor: number; retired: boolean; status: ActivityStatus;
+  createdAt?: string; createdBy?: string; assignments: number; locked: boolean;
+}
+export interface ActivityList {
+  activities: ActivityRow[];
+  legacy: { moduleId: string; moduleTitle: string; activityKind: 'sim' | 'live' | 'survey'; assignments: number }[];
+  modules: { moduleId: string; moduleTitle: string; moduleDescription: string; version: number; complete: boolean; simAvailable: boolean }[];
+  hosts: string[];
+  defaults: { overallMin: number; dimensionFloor: number };
+}
+export interface ActivityDetail {
+  activityId: string; source: 'module' | 'survey'; title: string; description: string;
+  recipeModuleId: string | null; activityKind: 'sim' | 'live' | 'survey' | null; surveyAddress: string;
+  overallMin: number; dimensionFloor: number; retired: boolean;
+}
+export interface ActivityInput {
+  source: 'module' | 'survey'; title: string; description: string;
+  recipeModuleId?: string; activityKind?: 'sim' | 'live'; surveyAddress?: string;
+  overallMin?: number; dimensionFloor?: number;
+}

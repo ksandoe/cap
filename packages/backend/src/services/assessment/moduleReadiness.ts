@@ -11,7 +11,7 @@
 import { EVENTS, Recipe, CheckinQuestion, TEST_LIFECYCLE_MODULE_ID,
   normalizeCheckinOptions, validateCheckinQuestions } from '@cap/shared';
 import { recipeDb } from '../../db/recipeDb';
-import { moduleConfigDb, ModuleConfig } from '../../db/moduleConfigDb';
+import { moduleConfigDb, ModuleConfig, recipeIdOf } from '../../db/moduleConfigDb';
 import { logger } from '../eventLogger';
 
 /** Thrown by createSession for a module that is not ready; the launch shows "not ready yet". */
@@ -51,12 +51,12 @@ export function checkinReady(moduleId: string, recipe: Recipe | null | undefined
   return !needsCheckin(moduleId, cfg) || hasValidCheckin(recipe);
 }
 
-/** Reads what it needs and answers checkinReady for one module. */
+/** Reads what it needs and answers checkinReady for one activity, through its module (WP8 part B). */
 export async function moduleReady(moduleId: string): Promise<boolean> {
   if (moduleId === TEST_LIFECYCLE_MODULE_ID) return true;
   const cfg = await moduleConfigDb.getConfig(moduleId);
   if (!needsCheckin(moduleId, cfg)) return true;
-  return hasValidCheckin(await recipeDb.getActiveRecipe(moduleId));
+  return hasValidCheckin(await recipeDb.getActiveRecipe(recipeIdOf(cfg, moduleId)));
 }
 
 /** The modules in the list that are ready, in the same order. */

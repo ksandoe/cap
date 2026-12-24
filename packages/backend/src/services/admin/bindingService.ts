@@ -17,11 +17,10 @@ import { Request, Response } from 'express';
 import { createHash } from 'crypto';
 import { bindingDb } from '../../db/bindingDb';
 import { serverMode } from '../../config/capMode';
-import { recipeDb } from '../../db/recipeDb';
 import { logger } from '../eventLogger';
-import { EVENTS } from '@cap/shared';
+import { EVENTS, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import { linkRef } from '../lti/activityBinding';
-import { moduleReady, readyModules } from '../assessment/moduleReadiness';
+import { offeredActivities, activityTitles } from '../activity/activityCatalog';
 
 const bad = (res: Response, status: number, code: string, message: string) =>
   void res.status(status).json({ error: { code, message } });
@@ -31,10 +30,12 @@ const actor = (req: Request) => ((req.session as any)?.email as string) ?? 'unkn
 const keyOk = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1000 && v.includes('|');
 
 export async function listBindingsHandler(_req: Request, res: Response): Promise<void> {
-  const [rows, modules, testCourses] = await Promise.all([
-    bindingDb.list(), recipeDb.listActiveModules(), bindingDb.listTestCourses(),
+  const [rows, ready, titles, testCourses] = await Promise.all([
+    bindingDb.list(), offeredActivities(), activityTitles(), bindingDb.listTestCourses(),
   ]);
-  const titles = new Map(modules.map(m => [m.moduleId, m.moduleTitle]));
+  // The lifecycle test activity stays choosable here, as before; it launches only in a test course.
+  const testTitle = titles.get(TEST_LIFECYCLE_MODULE_ID);
+  const offered = testTitle ? [...ready, { moduleId: TEST_LIFECYCLE_MODULE_ID, moduleTitle: testTitle }] : ready;
   const bindings = rows
     .map(r => ({
       platformKey:       r.platformKey,
@@ -50,9 +51,9 @@ export async function listBindingsHandler(_req: Request, res: Response): Promise
     }))
     .sort((a, b) => String(b.lastSeenAt ?? '').localeCompare(String(a.lastSeenAt ?? '')));
   res.json({
-    // Only modules that are ready may be chosen; a module without fixed check-in questions
-    // is incomplete (WP8 part A). Titles above still cover every module.
-    bindings, activities: await readyModules(modules),
+    // The ready activities made on the Activities page (WP8 part B). Titles above cover every
+    // activity an assignment may already be mapped to, legacy modules included.
+    bindings, activities: offered,
     // Test mode (docs/decisions/2026-12-test-mode.md): CAP_MODE=test makes every course a test course.
     serverMode: serverMode(),
     testCourses: testCourses.map(t => ({
@@ -85,10 +86,14 @@ export async function bindHandler(req: Request, res: Response): Promise<void> {
   if (!keyOk(platformKey) || !keyOk(linkKey)) return bad(res, 400, 'BAD_REQUEST', 'Choose a placement from the list.');
   if (typeof activityId !== 'string' || !activityId.trim()) return bad(res, 400, 'BAD_REQUEST', 'Choose an activity.');
 
-  const modules = await recipeDb.listActiveModules();
-  if (!modules.some(m => m.moduleId === activityId)) return bad(res, 400, 'UNKNOWN_ACTIVITY', 'That activity does not exist or is not published.');
-  if (!(await moduleReady(activityId)))
-    return bad(res, 400, 'ACTIVITY_NOT_READY', 'That module has no check-in questions yet, so it cannot be used. An author must add them and publish it.');
+  // Only a ready activity from the Activities page (WP8 part B), or the lifecycle test activity.
+  const offered = await offeredActivities();
+  if (activityId !== TEST_LIFECYCLE_MODULE_ID && !offered.some(m => m.moduleId === activityId)) {
+    const exists = (await activityTitles()).has(activityId);
+    return exists
+      ? bad(res, 400, 'ACTIVITY_NOT_READY', 'That activity is not ready (retired, or its module has no check-in questions), so it cannot be chosen.')
+      : bad(res, 400, 'UNKNOWN_ACTIVITY', 'That activity does not exist. Add it on the Activities page first.');
+  }
 
   const current = await bindingDb.get(platformKey, linkKey);
   if (!current) return bad(res, 404, 'NOT_FOUND', 'CAP has not seen a launch from that placement yet. Launch it once from Canvas first.');

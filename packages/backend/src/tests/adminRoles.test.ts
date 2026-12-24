@@ -51,6 +51,13 @@ const MATRIX: Record<string, Role[]> = {
   'POST /admin/surveys':                       ['author'],
   'POST /admin/bindings/unbind':               ['instructor'],
   'POST /admin/test-courses':                  ['admin'],
+  // the Activities page (WP8 part B): instructor role only
+  'GET /admin/activities':                     ['instructor'],
+  'POST /admin/activities':                    ['instructor'],
+  'GET /admin/activities/:id':                 ['instructor'],
+  'PUT /admin/activities/:id':                 ['instructor'],
+  'POST /admin/activities/:id/retire':         ['instructor'],
+  'POST /admin/activities/:id/adopt':          ['instructor'],
   // de-identified evaluations
   'GET /admin/evaluations':                    ['instructor', 'researcher'],
   'GET /admin/evaluations/:id':                ['instructor', 'researcher'],

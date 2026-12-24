@@ -42,6 +42,9 @@ export const EVENTS = {
   CHECKIN_NOT_READY:       'CHECKIN_NOT_READY',        // a student asked for check-in questions the module does not have
   CHECKIN_DRAFT_FAILED:    'CHECKIN_DRAFT_FAILED',     // generating a module could not also draft its check-in
   ACTIVITY_NOT_READY:      'ACTIVITY_NOT_READY',       // a launch of a module without fixed check-in questions
+  ACTIVITY_CREATED:        'ACTIVITY_CREATED',         // Activities page: made, or adopted from a legacy module (WP8 part B)
+  ACTIVITY_CHANGED:        'ACTIVITY_CHANGED',
+  ACTIVITY_RETIRED:        'ACTIVITY_RETIRED',
   ACTIVITY_SUBMITTED:      'ACTIVITY_SUBMITTED',
   CHECKOUT_STARTED:        'CHECKOUT_STARTED',
   CHECKOUT_TURN:           'CHECKOUT_TURN',

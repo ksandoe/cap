@@ -35,7 +35,7 @@ import { issueBadge }         from '../badge/badgeService';
 import { sessionDb }          from '../../db/sessionDb';
 import { recipeDb }           from '../../db/recipeDb';
 import { paramDb }            from '../../db/paramDb';
-import { moduleConfigDb, DEFAULT_THRESHOLDS } from '../../db/moduleConfigDb';
+import { moduleConfigDb, DEFAULT_THRESHOLDS, recipeIdOf, sessionRecipeId } from '../../db/moduleConfigDb';
 import { evalDb }             from '../../db/evalDb';
 import { logger }             from '../eventLogger';
 import {
@@ -113,7 +113,7 @@ export async function createSession(ltiContext: {
     // the session was created should be picked up rather than leaving
     // literal {key} placeholders for the student.
     if (existing.sapUsername) {
-      const params = await paramDb.getParams(existing.moduleId, existing.sapUsername);
+      const params = await paramDb.getParams(sessionRecipeId(existing), existing.sapUsername);
       if (JSON.stringify(params) !== JSON.stringify(existing.parameters))
         updates.parameters = params;
     }
@@ -144,6 +144,9 @@ export async function createSession(ltiContext: {
     throw new ActivityNotReady();
   }
 
+  // The activity's module (WP8 part B): its recipe and parameters. Pinned on the session.
+  const recipeModuleId = recipeIdOf(await moduleConfigDb.getConfig(ltiContext.moduleId), ltiContext.moduleId);
+
   // Reclaim accounts held by dead sessions before taking a fresh one
   await sweepStaleSessions();
 
@@ -170,17 +173,18 @@ export async function createSession(ltiContext: {
     parameters = toRecipeParameters(instance);
   } else {
     sapUsername = await acquireSapAccount(sessionId);
-    parameters  = await paramDb.getParams(ltiContext.moduleId, sapUsername);
+    parameters  = await paramDb.getParams(recipeModuleId, sapUsername);
     if (!Object.keys(parameters).length)
       logger.warn(EVENTS.PARAMS_MISSING, { moduleId: ltiContext.moduleId, sapUsername });
   }
   const started     = now();
 
-  // Resolve the active recipe for this module (module config lookup TODO: cap-modules table)
-  const recipe = await recipeDb.getActiveRecipe(ltiContext.moduleId);
+  // The active recipe of the activity's module.
+  const recipe = await recipeDb.getActiveRecipe(recipeModuleId);
 
   const session = {
     sessionId, tempUserId, moduleId: ltiContext.moduleId,
+    recipeModuleId,
     // Opaque resume key — returned to the platform (Canvas grade column in
     // production, launchpad localStorage in dev) so an interrupted/saved
     // session reconnects without carrying any student identifier.
@@ -460,7 +464,8 @@ export async function completeSession(req: Request, res: Response): Promise<void
   // the session record is destroyed. No canvasUuid/tempUserId is stored.
   await evalDb.saveAttempt({
     attemptId:     id,
-    moduleId:      session.moduleId,
+    moduleId:      session.moduleId,                 // the activity
+    recipeModuleId: sessionRecipeId(session),        // its module, so research can compare across activities
     recipeVersion: (session as any).recipeVersion ?? 1,
     attemptNumber: (session as any).attemptNumber ?? 1,
     evaluation:    { ...evaluation, overallScore, badgeAwarded },
@@ -558,6 +563,8 @@ export async function createRetry(req: Request, res: Response): Promise<void> {
   // activity and re-verify. Either way it's a fresh session + fresh account.
   const toPhase    = req.body?.toPhase === PHASES.ACTIVITY ? PHASES.ACTIVITY : PHASES.CHECKOUT;
   const moduleId   = parent?.moduleId ?? claims.moduleId;
+  const recipeModuleId = parent ? sessionRecipeId(parent)
+    : recipeIdOf(await moduleConfigDb.getConfig(moduleId), moduleId);
 
   // TODO: enforce retry limit from module config
   const newSessionId = uuidv4();
@@ -577,7 +584,7 @@ export async function createRetry(req: Request, res: Response): Promise<void> {
     parameters = toRecipeParameters(instance);
   } else {
     sapUsername = await acquireSapAccount(newSessionId);
-    parameters  = await paramDb.getParams(moduleId, sapUsername);
+    parameters  = await paramDb.getParams(recipeModuleId, sapUsername);
   }
 
   const retrySession = {
@@ -586,6 +593,7 @@ export async function createRetry(req: Request, res: Response): Promise<void> {
     sessionKey:        `sk-${uuidv4()}`,   // fresh key — the parent's key stays with the dead session
     tempUserId:        parent?.tempUserId ?? claims.tempUserId,
     moduleId,
+    recipeModuleId,
     canvasUuid:        parent?.canvasUuid ?? claims.canvasUuid,
     state:             toPhase === PHASES.CHECKOUT ? 'SAP_VERIFIED' as const : 'LEARNING' as const,
     phaseReached:      toPhase,
