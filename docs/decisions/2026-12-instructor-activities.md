@@ -1,6 +1,6 @@
 # Decision: check-in questions made at authoring, and activities that instructors create
 
-**Date:** 2026-12-24. Requested by Kent. **Status:** decided by Kent (§1 and §7); the rest is Claude's design as architect. Part A (check-in) merged 2026-12-24; part B (activities) built 2026-12-24; neither deployed. The work is in `docs/work-packages/wp8-instructor-activities.md`.
+**Date:** 2026-12-24. Requested by Kent. **Status:** decided by Kent (§1 and §7); the rest is Claude's design as architect. Part A (check-in) and part B (activities) merged and deployed on the dev servers 2026-12-24 (student v20, admin v4; record in the work package). The work is in `docs/work-packages/wp8-instructor-activities.md`.
 
 ## 1. What Kent decided (2026-12-24)
 

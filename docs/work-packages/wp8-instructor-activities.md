@@ -1,6 +1,6 @@
 # Work package 8: check-in questions at authoring, and instructor activities
 
-**Status:** agreed with Kent 2026-12-24. Part A merged 2026-12-24 (PR 120); part B built 2026-12-24 (this PR). Neither is deployed. Written by Claude as the architect. Who builds which task is Kent's call.
+**Status:** agreed with Kent 2026-12-24. Part A merged 2026-12-24 (PR 120); part B merged 2026-12-24 (PR 121). **Both deployed on the dev servers 2026-12-24** (student `cap-demo-api` v20, admin `cap-admin-api` v4; see "Deploy record"). Written by Claude as the architect. Who builds which task is Kent's call.
 **Design:** `docs/decisions/2026-12-instructor-activities.md`. Read it first: it says what was decided and why, and this page says what to build and how to know it works.
 **Deadline:** before the readiness protocol (target 2027-01-06), so Aliyah tests what students will use, and well before instructors set up assignments for the term (classes begin 2027-01-25).
 
@@ -100,3 +100,13 @@ Update `docs/decisions/2026-11-fixed-checkin.md` (fallback removed), `docs/decis
 3. After part B: in the admin app, make the existing modules and the survey activities ("Make it an activity" on Instructor → Activities), and check the dev course's assignments still launch. Assignments already mapped to a module keep launching before and after this step; until it is done, the setup page offers nothing but the activities seeded by name.
 4. The admin function's role needs `dynamodb:Scan` on `cap-module-config` (the Activities page lists every row). If the role grants `cap-*` tables already, nothing changes.
 5. `/admin/surveys` and `/admin/module-config` stay for one release and then go; the admin app no longer calls them.
+
+## Deploy record (2026-12-24, Devin)
+
+- **Check before deploying.** Both Sales modules had no check-in questions (`sim-sales-process` v1 and `demo-sales-process` v1, `checkin=0`), so part A would have stopped both. `begin-survey` (a survey) and `lifecycle-test` are exempt. The admin role (`cap-admin-lambda-role`) already allowed every DynamoDB action on `cap-*` tables, so step 4 needed nothing.
+- **Kent's decision:** give both modules the seven drafted Sales check-in questions from the repo, the same ones local development and the tests use, before deploying. Parand still owns their final wording (`docs/decisions/2026-11-fixed-checkin.md`); she changes them by publishing a new version of each module.
+- **How they got there.** `sim-sales-process` was re-seeded (`SEED_ONLY_MODULE`), which overwrote version 1 and left its config at 60/40 with `pilot-sales-process`. For `demo-sales-process` the re-seed wrote nothing Devin needed, so Devin added the same questions to its active version 1 and set its thresholds to 60/40 with a conditional update. (The re-seed ran from a checkout still at `7716587`, before WP8, where the seed had neither; main's seed carries both, so a future re-seed keeps them.) Its thresholds had been 59/39, probably a test save; Kent chose 60/40.
+- **Before the deploy, re-scanned:** both Sales modules at version 1 with 7 check-in questions and 60/40.
+- **Deployed:** student `cap-demo-api` v20, admin `cap-admin-api` v4, both built from `13390cb` (Devin confirmed: clean tree). Rollback zips for v19 and v3 are on Kent's machine.
+- **Smoke checks:** `/health` 200 on both; the student and admin apps load; `GET /admin/activities` and `GET /admin/surveys` without a token answer 401 (the routes exist); clean cold starts, with the expected test-mode warning on the student function.
+- **Still to do (Kent):** on Instructor → Activities, **Make it an activity** for each module listed as not an activity yet (`begin-survey`, and probably both Sales modules, since the pre-WP8 seed and Devin's update wrote no activity fields), then open the dev course's three assignments to check they still launch.
