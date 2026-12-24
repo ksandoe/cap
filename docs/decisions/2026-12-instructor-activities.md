@@ -1,6 +1,6 @@
-# Decision (proposed): check-in questions made at authoring, and activities that instructors create
+# Decision: check-in questions made at authoring, and activities that instructors create
 
-**Date:** 2026-12-24. Requested by Kent. **Status:** decided by Kent on the points marked "Kent"; the rest is Claude's design as architect and needs Kent's review before it is built. The work is in `docs/work-packages/wp8-instructor-activities.md`.
+**Date:** 2026-12-24. Requested by Kent. **Status:** decided by Kent (§1 and §7); the rest is Claude's design as architect. The work is in `docs/work-packages/wp8-instructor-activities.md`.
 
 ## 1. What Kent decided (2026-12-24)
 
@@ -84,8 +84,8 @@ Both offer **activities**, not modules: not retired, and ready (a survey with an
 - Activity titles and descriptions are instructor-written text shown to students: escaped on the setup page and rendered as text in the student app, as module titles are today.
 - Activities are visible to every instructor account (one library for the pilot). Per-course or per-instructor libraries are a later step.
 
-## 7. Open points for Kent
+## 7. Kent's answers to the open points (2026-12-24)
 
-1. Should admins also create activities, or only the instructor role? *Proposed: instructor role only, as for assignments.*
-2. May a retired activity stay mapped to assignments? *Proposed: yes; retiring only hides it from the setup page.*
-3. Order: check-in (WP8 part A) first, since it is small and independent; activities (part B) next. Both before the readiness protocol (target 2027-01-06), so Aliyah tests what students will use.
+1. **Only the instructor role** creates and changes activities, as for assignments; admins do not.
+2. **A retired activity stays mapped** to the assignments that use it; retiring only hides it from the setup page.
+3. **Order:** check-in (WP8 part A) first, since it is small and independent; activities (part B) next. Both before the readiness protocol (target 2027-01-06), so Aliyah tests what students will use.

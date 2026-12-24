@@ -1,6 +1,6 @@
 # Work package 8: check-in questions at authoring, and instructor activities
 
-**Status:** proposed, 2026-12-24. Written by Claude as the architect. Who builds which task is Kent's call.
+**Status:** agreed with Kent 2026-12-24; part A in progress. Written by Claude as the architect. Who builds which task is Kent's call.
 **Design:** `docs/decisions/2026-12-instructor-activities.md`. Read it first: it says what was decided and why, and this page says what to build and how to know it works.
 **Deadline:** before the readiness protocol (target 2027-01-06), so Aliyah tests what students will use, and well before instructors set up assignments for the term (classes begin 2027-01-25).
 
