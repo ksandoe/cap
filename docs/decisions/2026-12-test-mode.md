@@ -1,6 +1,6 @@
 # Decision (built): test courses and production rules, switched by CAP_MODE
 
-**Date:** 2026-12-23. Written by Claude for Kent. **Status: built, not deployed.**
+**Date:** 2026-12-23. Written by Claude for Kent. **Status: built and deployed on the dev servers** (2026-12-23: student function `cap-demo-api` v19, admin function `cap-admin-api` v3, `CAP_MODE=test` on both, `TEST_ACTIVITY` deleted; the admin Courses section and banner checked by Kent).
 **Kent's request (2026-12-23):** "the 'instructors only' guardrail could be one of several parameters toggled by a single environment variable". Aliyah and David are students in the test course but must be able to create and map activities. A test course will probably exist after the term begins, and may live on the dev or the production servers.
 **Kent's answers the same day:** a server variable *plus* individual test courses; test mode switches on (1) anyone may map activities, (2) the lifecycle test activity, (3) testers can start over.
 **Replaces:** the `TEST_ACTIVITY` switch (`docs/lifecycle-test-activity.md`). **Closes:** pre-launch row 48 (the A7 role guard).
@@ -43,11 +43,11 @@
 
 ## 5. Deployment
 
-**Order matters on the dev function (`cap-demo-api`):**
-1. **Before deploying,** set `CAP_MODE` = `test` on `cap-demo-api` in the console. Without it, the new code applies production rules: Aliyah and David (students in the test course) could no longer map assignments, and the lifecycle test would stop. Old code ignores the variable, so setting it first is safe.
+**Order matters on the dev functions:**
+1. **Before deploying,** set `CAP_MODE` = `test` on `cap-demo-api` **and** `cap-admin-api` in the console. The admin function reads it too: without it the Courses section labels every course "Production rules" and shows no test-mode banner, although the student function treats them as test courses. Without it, the new code applies production rules: Aliyah and David (students in the test course) could no longer map assignments, and the lifecycle test would stop. Old code ignores the variable, so setting it first is safe.
 2. Deploy both functions. No new table.
 3. Delete `TEST_ACTIVITY` from `cap-demo-api` (no longer read).
-4. **On a future production function:** leave `CAP_MODE` unset, and mark only the test course in the admin app.
+4. **On future production functions:** leave `CAP_MODE` unset on both, and mark only the test course in the admin app.
 
 ## 6. Tests
 
