@@ -1,6 +1,6 @@
 # Work package 7: the consent survey launch
 
-**Status:** S0 deployed and S1–S5 built (2026-12-22, not deployed); S6–S8 to do. Written by Claude as the architect, 2026-12-21. Who builds which task is Kent's call.
+**Status:** S0 and S1–S5 deployed on dev (2026-12-22, student v18, admin v2); S7 passed on the dev Canvas 2026-12-23 except the two-tab check, which moved to the readiness test protocol; S6 and S8 to do. Written by Claude as the architect, 2026-12-21. Who builds which task is Kent's call.
 **Design:** `docs/decisions/2026-12-survey-launch.md`. Read it first: it says what was decided and why, and this page says what to build and how to know it works.
 **Deadline:** week 1 of the Spring 2027 term, when students take the survey. S8 is needed only by the end of the term.
 
