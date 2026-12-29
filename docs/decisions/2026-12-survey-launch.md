@@ -1,6 +1,6 @@
 # Decision (S1–S5 built): the consent survey launches from Canvas through CAP, and Qualtrics reports completion server to server
 
-**Date:** 2026-12-21. Written by Claude for Kent. **Status: S1–S5 built 2026-12-22, not deployed (§10); S6–S8 proposed.** The decisions in §2 are Kent's (2026-12-20/21); the flow in §3 is the design Kent asked to have written up on 2026-12-21. Not yet reviewed by David or Arash. **Updated 2026-12-21:** one counted response per student (§5a), at Kent's request: two responses could hold contradictory consent answers.
+**Date:** 2026-12-21. Written by Claude for Kent. **Status: S1–S5 built and deployed on dev 2026-12-22 (§10; student v18, admin v2); S7 end-to-end test passed 2026-12-23 except the two-tab check; S6 and S8 proposed.** The decisions in §2 are Kent's (2026-12-20/21); the flow in §3 is the design Kent asked to have written up on 2026-12-21. Not yet reviewed by David or Arash. **Updated 2026-12-21:** one counted response per student (§5a), at Kent's request: two responses could hold contradictory consent answers.
 **Builds on:** `docs/decisions/2026-11-launch-and-grade-return.md` (landing page, completion record, grade return), `docs/decisions/2026-12-launch-verification.md` (A1, A2), the A7 design note (activity chosen by resource link; PR 96, open).
 **Work package:** `docs/work-packages/wp7-survey-launch.md`.
 
@@ -99,7 +99,7 @@ See the work package for tasks and tests. In short: a **Completed** state on the
 
 ## 10. As built (S1–S5, 2026-12-22)
 
-Built by Claude for Kent (work package S1–S5). Not deployed. Where the build settles a detail the design above left open, or differs from it:
+Built by Claude for Kent (work package S1–S5). Deployed on dev 2026-12-22 (student `cap-demo-api` v18, admin `cap-admin-api` v2, table `cap-survey-tickets`); Kent set the secret and the survey-address allowlist in the console. Where the build settles a detail the design above left open, or differs from it:
 
 | Topic | Built | Why |
 |---|---|---|
