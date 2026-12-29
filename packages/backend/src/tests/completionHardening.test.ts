@@ -9,6 +9,9 @@
  *   3. The lifecycle test activity's reset deletes the test activity's completion record (and
  *      only that), and repost updates it.
  *   (4. Reading every page of the pending-grades scan is in completionDbPagination.test.ts.)
+ *   5. Canvas's 422 (the person is not a student in the course, such as an instructor testing)
+ *      is final: the record stops owing a grade, is never retried, and leaves the admin list.
+ *      Other failures, and a 422 from the token step, stay failed and are retried.
  *
  * Runs against the JSON-file store. No AWS, no Canvas.
  */
@@ -192,5 +195,51 @@ describe('3. the lifecycle test activity and the completion record', () => {
     const again = await api.performTestAction(claims, 'repost');
     expect(again.gradePosted).toBe(true);
     expect(await record(learner, TEST)).toMatchObject({ gradeState: 'posted', gradePostAttempts: 2 });
+  });
+});
+
+describe('5. a grade Canvas will never accept (422) is not retried', () => {
+  it('marks a 422 on the first post not gradable, scrubs the posting fields, and never retries it', async () => {
+    const learner = `ch-422-${++counter}`;
+    const first = await launch(learner);
+    grade.post.mockRejectedValueOnce(failPost(422));
+    await api.finishSession(await sessionOf(first.claims), true);
+    const r = await record(learner);
+    expect(r.gradeState).toBe('none');
+    expect(r.gradeLastReason).toBe('not_gradable');
+    expect(r.posting?.ltiSub).toBeUndefined();
+    expect(r.posting?.lineItemUrl).toBeUndefined();
+
+    grade.post.mockClear();
+    await launch(learner);                                     // a relaunch retries owed grades only
+    expect(grade.post).not.toHaveBeenCalled();
+    const listed = (await api.completion.listPendingGrades()).map((x: any) => x.recordRef);
+    expect(listed).not.toContain(api.completion.recordRef(learner, REAL));
+  });
+
+  it('marks a 422 on a retry not gradable too', async () => {
+    const learner = `ch-422r-${++counter}`;
+    const first = await launch(learner);
+    grade.post.mockRejectedValueOnce(failPost(503));
+    await api.finishSession(await sessionOf(first.claims), true);
+    expect((await record(learner)).gradeState).toBe('failed');
+
+    grade.post.mockReset().mockRejectedValueOnce(failPost(422));
+    await launch(learner);                                     // the relaunch retries and gets 422
+    const r = await record(learner);
+    expect(r.gradeState).toBe('none');
+    expect(r.gradeLastReason).toBe('not_gradable');
+    grade.post.mockClear();
+    await launch(learner);
+    expect(grade.post).not.toHaveBeenCalled();
+  });
+
+  it('keeps other failures, and a 422 from the token step, as failed and retryable', async () => {
+    expect(api.completion.isNotGradable({ step: 'post', status: 422 })).toBe(true);
+    expect(api.completion.isNotGradable({ step: 'request', status: 422 })).toBe(true);
+    expect(api.completion.isNotGradable({ step: 'token', status: 422 })).toBe(false);
+    expect(api.completion.isNotGradable({ step: 'post', status: 400 })).toBe(false);
+    expect(api.completion.isNotGradable({ step: 'post', status: 503 })).toBe(false);
+    expect(api.completion.isNotGradable({ step: 'post' })).toBe(false);
   });
 });
