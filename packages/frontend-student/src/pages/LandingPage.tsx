@@ -10,9 +10,11 @@
  * to open in a new window) there is nothing to land on, so the page passes straight
  * through to the activity.
  *
- * URL shape: /landing?token=<jwt>&phase=<1-4>[&key=…&persona=…] — the same as /launch,
- * and passed on to it unchanged. Sign-in by session token in the address is the current
- * mechanism for both pages. A one-time code will replace it (work package 6, A3).
+ * URL shape: /landing?code=<one-time code>&phase=<1-4>[&key=…&persona=…] — the same as /launch.
+ * No session token is ever in the address (work package 6, A3): this page exchanges the code once
+ * for the token, holds it in memory, and takes the code out of the address. Not in a frame, it
+ * passes the address on to /launch unchanged, which exchanges the code instead. The new-tab button
+ * asks the server for a fresh code each time it is pressed (services/launchCode.ts).
  *
  * Rules this page keeps:
  *   - No cookies and no browser storage shared with the new tab. Browsers isolate
@@ -30,6 +32,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { api, decodeSessionToken, type LandingStatus } from '../services/api';
+import { exchangeLaunchCode, dropCodeFromAddress, newTabQuery } from '../services/launchCode';
 import { useSessionStore } from '../store/sessionStore';
 
 const POLL_MS = 8000;
@@ -49,36 +52,48 @@ function isFramed(): boolean {
 export function LandingPage() {
   const { search } = useLocation();
   const [params] = useSearchParams();
-  const token = params.get('token');
+  const code = params.get('code');
 
-  if (!token) return <Navigate to="/error?code=NO_TOKEN" replace />;
-  // Not in a frame: nothing to land on. Go straight to the activity, keeping the parameters.
+  if (!code) return <Navigate to="/error?code=NO_TOKEN" replace />;
+  // Not in a frame: nothing to land on. Go straight to the activity, keeping the parameters
+  // (the code is still unused; /launch exchanges it).
   if (!isFramed()) return <Navigate to={`/launch${search}`} replace />;
-  return <FramedLanding token={token} search={search} persona={params.get('persona')} />;
+  return <FramedLanding code={code} search={search} persona={params.get('persona')} />;
 }
 
-function FramedLanding({ token, search, persona }: { token: string; search: string; persona: string | null }) {
+function FramedLanding({ code, search, persona }: { code: string; search: string; persona: string | null }) {
   const setSession = useSessionStore(s => s.setSession);
   const [moduleId, setModuleId]       = useState<string | null>(null);
   const [recipe, setRecipe]           = useState<{ moduleTitle?: string; moduleDescription?: string } | null>(null);
   const [status, setStatus]           = useState<Status | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [badToken, setBadToken]       = useState(false);
+  const [badCode, setBadCode]         = useState(false);
   const [opened, setOpened]           = useState(false);
+  const [openFailed, setOpenFailed]   = useState(false);
   const [restarted, setRestarted]     = useState(false);
   const [restartError, setRestartError] = useState<string | null>(null);
   const [restarting, setRestarting]   = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // Hold the token in memory so the API client can send it. Nothing is stored.
+  // Exchange the code once, and hold the token in memory so the API client can send it.
+  // Nothing is stored, and the code leaves the address.
   useEffect(() => {
-    try {
-      const claims = decodeSessionToken(token);
-      setSession({ token, sessionId: claims.sessionId, moduleId: claims.moduleId,
-        currentPhase: claims.currentPhase ?? 1, persona: persona ?? undefined });
-      setModuleId(claims.moduleId);
-    } catch { setBadToken(true); }
-  }, [token]);
+    let cancelled = false;
+    exchangeLaunchCode(code)
+      .then(token => {
+        if (cancelled) return;
+        dropCodeFromAddress();
+        try {
+          const claims = decodeSessionToken(token);
+          setSession({ token, sessionId: claims.sessionId, moduleId: claims.moduleId,
+            currentPhase: claims.currentPhase ?? 1, persona: persona ?? undefined });
+          setModuleId(claims.moduleId);
+        } catch { setBadToken(true); }
+      })
+      .catch(() => { if (!cancelled) setBadCode(true); });
+    return () => { cancelled = true; };
+  }, [code]);
 
   useEffect(() => {
     if (!moduleId) return;
@@ -148,6 +163,24 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
   }, []);
 
   if (badToken) return <Navigate to="/error?code=INVALID_TOKEN" replace />;
+  if (badCode)  return <Navigate to="/error?code=CODE_INVALID" replace />;
+
+  /** Open the activity in a new tab, signed in with a fresh one-time code. The tab is opened
+   *  during the click (so pop-up blockers allow it) and sent to its address once the code arrives. */
+  async function openActivity() {
+    setOpenFailed(false);
+    const tab = window.open('', '_blank');
+    if (!tab) { setOpenFailed(true); return; }
+    try { tab.opener = null; } catch { /* not ours to change: fine */ }
+    try {
+      const { code: fresh } = await api.session.launchCode();
+      tab.location.href = `${window.location.origin}/launch?${newTabQuery(search, fresh)}`;
+      setOpened(true);
+    } catch {
+      tab.close();
+      setOpenFailed(true);
+    }
+  }
 
   const ended = status?.status === 'ended';
   const completed = status?.status === 'completed';
@@ -242,12 +275,16 @@ function FramedLanding({ token, search, persona }: { token: string; search: stri
 
       {showButton && (
         <>
-          <a className="primary" href={`/launch${search}`} target="_blank" rel="noopener noreferrer"
-            onClick={() => setOpened(true)}
-            style={{ display: 'inline-block', textDecoration: 'none' }}>
+          <button type="button" className="primary" onClick={openActivity}>
             {label}
-          </a>
-          {opened && (
+          </button>
+          {openFailed && (
+            <p role="alert" className="notice error" style={{ marginTop: 12 }}>
+              The {survey ? 'survey' : 'activity'} could not be opened. Check that your browser allows new tabs
+              from this site, then press the button again. If it still fails, reload this Canvas page.
+            </p>
+          )}
+          {opened && !openFailed && (
             <p className="muted" style={{ marginTop: 12 }}>
               The {survey ? 'survey' : 'activity'} should have opened in a new tab. This page updates by itself as you work.
               If nothing opened, check that your browser allows new tabs from this site.

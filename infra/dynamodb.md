@@ -79,3 +79,11 @@
 - **Console setup (Kent):** table `cap-sim-state`, partition key `pk`
   (String), sort key `sk` (String), TTL attribute `ttl`, default
   on-demand billing. Backend env var `DYNAMODB_TABLE_SIM_STATE`.
+
+## cap-launch-codes (pre-launch review list row 3)
+- **Purpose:** one-time codes that hand a launch's session to the student app instead of putting the session token in the address. Each works once and for `LAUNCH_CODE_TTL_SECONDS` (default 120).
+- **PK:** `codeHash` (String) = SHA-256 (hex) of the code. The code itself is never stored.
+- **Attributes:** `claims` (the session token's claims: session ID, module ID, phase, learner key, test flag; never a token), `createdAt`, `ttl`.
+- **TTL attribute:** `ttl` (Unix epoch seconds). DynamoDB deletes late, so the code checks it too.
+- **Access patterns:** put a new code (conditional on a new hash); take a code (one conditional delete that returns the row, so it works once).
+- **Console setup (Kent):** table `cap-launch-codes`, partition key `codeHash` (String), TTL attribute `ttl`, on-demand billing. Backend env var `DYNAMODB_TABLE_LAUNCH_CODES`. Student function only.

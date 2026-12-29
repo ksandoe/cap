@@ -3,7 +3,7 @@
  *
  * Guarantees:
  *   1. A verified launch lands on /landing by default, and on /launch when
- *      LTI_LANDING_PAGE=off. The token and phase ride along either way.
+ *      LTI_LANDING_PAGE=off. A one-time code (never the token) and the phase ride along.
  *   2. GET /session/status reports the stage of the token's own session:
  *      not_started, in_progress, saved, or ended.
  *   3. It always answers 200, even for a finished or deleted session. The landing page
@@ -78,11 +78,12 @@ const status = async (token?: string) => {
 const launch = () => signedLaunch(base, ks);
 
 describe('where a launch lands', () => {
-  it('goes to the landing page by default, with the token and phase', async () => {
+  it('goes to the landing page by default, with a one-time code and the phase', async () => {
     const r = await launch();
     expect(r.status).toBe(302);
     const location = r.headers.get('location') ?? '';
-    expect(location.startsWith('https://app.example.test/landing?token=')).toBe(true);
+    expect(location.startsWith('https://app.example.test/landing?code=')).toBe(true);
+    expect(new URL(location).searchParams.get('token')).toBeNull();
     expect(new URL(location).searchParams.get('phase')).toBeTruthy();
   });
 
@@ -90,7 +91,7 @@ describe('where a launch lands', () => {
     process.env.LTI_LANDING_PAGE = 'off';
     try {
       const r = await launch();
-      expect((r.headers.get('location') ?? '').startsWith('https://app.example.test/launch?token=')).toBe(true);
+      expect((r.headers.get('location') ?? '').startsWith('https://app.example.test/launch?code=')).toBe(true);
       expect(api.launchLandingPath()).toBe('/launch');
     } finally { delete process.env.LTI_LANDING_PAGE; }
     expect(api.launchLandingPath()).toBe('/landing');

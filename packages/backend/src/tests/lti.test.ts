@@ -21,6 +21,7 @@ import path from 'path';
 import type { Server } from 'http';
 import { setPlatformEnv, startKeyServer, launch as signedLaunch, AUTH_URL, CLIENT, REDIRECT, HINT, CLAIM, ROLE, SUB, type KeyServer } from './helpers/fakePlatform';
 import { bindPlacement } from './helpers/bindPlacement';
+import { tokenFromRedirect } from './helpers/launchCode';
 
 process.env.USE_LOCAL_DB       = 'true';
 process.env.NODE_ENV           = 'production';   // suppress app.listen's dev boot
@@ -194,13 +195,13 @@ describe('POST /lti/launch', () => {
     expect(r.status).toBe(302);
     // A launch lands on the landing page, which passes straight on to the
     // activity when it is not in a frame (see landing.test.ts).
-    expect(r.headers.get('location') ?? '').toContain('/landing?token=');
+    expect(r.headers.get('location') ?? '').toContain('/landing?code=');
   });
 
   it('keeps the activity the launch names instead of the mapped one', async () => {
     const r = await launch({ activity_id: 'demo-sales-process' });   // mapped: sim-sales-process
     expect(r.status).toBe(302);
-    const token = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
+    const token = await tokenFromRedirect(base, r);
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
     expect(payload.moduleId).toBe('demo-sales-process');
   });

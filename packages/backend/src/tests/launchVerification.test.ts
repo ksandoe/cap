@@ -30,6 +30,7 @@ import {
   CLAIM, PLATFORM, CLIENT, SUB, type KeyServer,
 } from './helpers/fakePlatform';
 import { bindPlacement } from './helpers/bindPlacement';
+import { tokenFromRedirect } from './helpers/launchCode';
 
 process.env.USE_LOCAL_DB       = 'true';
 process.env.NODE_ENV           = 'production';
@@ -78,8 +79,8 @@ beforeAll(async () => {
 afterAll(async () => { server?.close(); await ks?.close(); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-const tokenPayload = (r: Response) => {
-  const t = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
+const tokenPayload = async (r: Response) => {
+  const t = await tokenFromRedirect(base, r);
   return JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString());
 };
 
@@ -104,7 +105,7 @@ describe('a valid launch', () => {
   it('is accepted, and the learner key is the same one as before verification existed', async () => {
     const r = await launch(base, ks);
     expect(r.status).toBe(302);
-    expect(tokenPayload(r).canvasUuid).toBe(api.deriveLearnerKey(PLATFORM, SUB));
+    expect((await tokenPayload(r)).canvasUuid).toBe(api.deriveLearnerKey(PLATFORM, SUB));
   });
 
   it('is accepted once: posting the same launch again is refused as a replay', async () => {

@@ -20,6 +20,7 @@ import { SignJWT } from 'jose';
 import type { Server } from 'http';
 import { TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import { setPlatformEnv, startKeyServer, launch as signedLaunch, CLAIM, ROLE, PLATFORM, DEPLOYMENT, type KeyServer } from './helpers/fakePlatform';
+import { tokenFromRedirect } from './helpers/launchCode';
 
 const SECRET = 'binding-test-secret';
 process.env.USE_LOCAL_DB       = 'true';
@@ -65,9 +66,9 @@ const placement = (link: string, ctx = 'course-A', extra: Record<string, unknown
   ...extra,
 });
 
-const moduleOf = (r: Response) => {
+const moduleOf = async (r: Response) => {
   expect(r.status).toBe(302);
-  const token = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
+  const token = await tokenFromRedirect(base, r);
   return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).moduleId as string;
 };
 
@@ -163,8 +164,8 @@ describe('choosing an activity on the picker', () => {
     });
     expect(logs).toMatch(/ACTIVITY_BINDING_CHANGED/);
     expect(logs).toMatch(/canvas-setup/);
-    expect(moduleOf(await placement('sales'))).toBe(activities[0]);
-    expect(moduleOf(await placement('sales'))).toBe(activities[0]);
+    expect(await moduleOf(await placement('sales'))).toBe(activities[0]);
+    expect(await moduleOf(await placement('sales'))).toBe(activities[0]);
   });
 
   it('makes two assignments in one course open two different activities', async () => {
@@ -172,8 +173,8 @@ describe('choosing an activity on the picker', () => {
     expect(disabled(html, activities[0])).toBe(true);
     expect(html).toMatch(/already used by “Assignment sales” in this course/);
     expect((await setup({ ticket, activityId: activities[1] })).status).toBe(200);
-    expect(moduleOf(await placement('sales'))).toBe(activities[0]);
-    expect(moduleOf(await placement('lifecycle'))).toBe(activities[1]);
+    expect(await moduleOf(await placement('sales'))).toBe(activities[0]);
+    expect(await moduleOf(await placement('lifecycle'))).toBe(activities[1]);
   });
 
   it('refuses an activity another assignment in the course already uses, even if the page is bypassed', async () => {
@@ -189,7 +190,7 @@ describe('choosing an activity on the picker', () => {
     const { html, ticket } = await picker('sales', 'course-B');
     expect(offered(html, activities[0])).toBe(true);
     expect((await setup({ ticket, activityId: activities[0] })).status).toBe(200);
-    expect(moduleOf(await placement('sales', 'course-B'))).toBe(activities[0]);
+    expect(await moduleOf(await placement('sales', 'course-B'))).toBe(activities[0]);
   });
 
   it('refuses a choice that is not a published activity, and shows the picker again', async () => {
@@ -206,14 +207,14 @@ describe('choosing an activity on the picker', () => {
     const again = await setup({ ticket, activityId: activities[1] });
     expect(again.status).toBe(409);
     expect(await again.text()).toMatch(/already set up/);
-    expect(moduleOf(await placement('fifth', 'course-C'))).toBe(activities[0]);
+    expect(await moduleOf(await placement('fifth', 'course-C'))).toBe(activities[0]);
   });
 
   it('lets a custom parameter win over the mapping', async () => {
     // A module that is ready (has check-in questions) and is not the mapped one.
     const named = activities[0] === 'demo-sales-process' ? 'sim-sales-process' : 'demo-sales-process';
     const r = await placement('sales', 'course-A', { [CLAIM.custom]: { activity_id: named } });
-    expect(moduleOf(r)).toBe(named);
+    expect(await moduleOf(r)).toBe(named);
   });
 });
 
@@ -272,9 +273,9 @@ describe('staff changes in the admin app', () => {
     const r = await staff('/admin/bindings', 'POST', move);
     expect(r.status).toBe(409);
     expect(((await r.json()) as any).error.code).toBe('CONFIRM_REBIND');
-    expect(moduleOf(await placement('sales'))).toBe(activities[0]);
+    expect(await moduleOf(await placement('sales'))).toBe(activities[0]);
     expect((await staff('/admin/bindings', 'POST', { ...move, confirm: true })).status).toBe(200);
-    expect(moduleOf(await placement('sales'))).toBe(activities[1]);
+    expect(await moduleOf(await placement('sales'))).toBe(activities[1]);
     // mapping to the activity it already has needs no confirmation
     expect((await staff('/admin/bindings', 'POST', move)).status).toBe(200);
     // the activity "sales" left is free for another assignment in the course
@@ -320,7 +321,7 @@ describe('failures of the binding table', () => {
       const logs = await captureLogs(async () => { ({ ticket } = await picker('unseen', 'course-U')); });
       expect(logs).toMatch(/LTI_LINK_NOT_RECORDED/);
       expect((await setup({ ticket, activityId: activities[0] })).status).toBe(200);
-      expect(moduleOf(await placement('unseen', 'course-U'))).toBe(activities[0]);
+      expect(await moduleOf(await placement('unseen', 'course-U'))).toBe(activities[0]);
     } finally { spy.mockRestore(); }
   });
 });

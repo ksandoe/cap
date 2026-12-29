@@ -22,6 +22,7 @@ import { issueSetupTicket, renderPicker, renderNotSetUp, renderNotReady } from '
 import { ActivityNotReady } from '../assessment/moduleReadiness';
 import { contextPart } from '../../db/bindingDb';
 import { isStaffLaunch, isTestCourse } from './testMode';
+import { issueLaunchCodeForToken } from '../identity/launchCode';
 
 // LTI claim names (IMS spec URIs) used by the launch handlers below.
 const CUSTOM_CLAIM             = 'https://purl.imsglobal.org/spec/lti/claim/custom';
@@ -223,9 +224,11 @@ export async function handleLaunch(req: Request, res: Response): Promise<void> {
 
     const { sessionToken, redirectPhase } = await createSession(ltiContext);
 
-    // Redirect student into the React SPA with their session token
+    // Redirect the student into the React SPA with a one-time code, never the session token
+    // (A3, launchCode.ts): the app exchanges the code for the token and holds it in memory.
     const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:3000';
-    res.redirect(`${frontendUrl}${launchLandingPath()}?token=${sessionToken}&phase=${redirectPhase}`);
+    const code = await issueLaunchCodeForToken(sessionToken);
+    res.redirect(`${frontendUrl}${launchLandingPath()}?code=${code}&phase=${redirectPhase}`);
   } catch (err) {
     if (err instanceof ActivityNotReady) {
       // Logged as ACTIVITY_NOT_READY by createSession; nothing was created.

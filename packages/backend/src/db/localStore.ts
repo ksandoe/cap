@@ -1092,5 +1092,21 @@ export const localSurveyTicketDb = {
   },
 };
 
+// One-time launch codes (A3, launchCodeDb.ts). take() removes the row, so a code works once.
+export const localLaunchCodeDb = {
+  async put(row: Item) {
+    table('cap-launch-codes').push(row);
+    save();
+  },
+  async take(codeHash: string) {
+    const rows = table('cap-launch-codes');
+    const i = rows.findIndex(r => r.codeHash === codeHash);
+    if (i === -1) return null;
+    const [row] = rows.splice(i, 1);
+    save();
+    return row;
+  },
+};
+
 export const LOCAL_DEMO_MODULE_ID = DEMO_MODULE_ID;
 export type { CheckinResponse };

@@ -20,6 +20,7 @@ import path from 'path';
 import type { Server } from 'http';
 import { setPlatformEnv, startKeyServer, launch as signedLaunch, CLAIM, PLATFORM, SUB, type KeyServer } from './helpers/fakePlatform';
 import { bindPlacement } from './helpers/bindPlacement';
+import { tokenFromRedirect } from './helpers/launchCode';
 
 const SECRET = 's'.repeat(48);
 const HOST = 'survey.example.test';
@@ -91,7 +92,7 @@ async function launchAs(sub = SUB, extra: Record<string, unknown> = {}): Promise
     ...extra,
   });
   expect(r.status).toBe(302);
-  return new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
+  return await tokenFromRedirect(base, r);
 }
 const asStudent = (token: string, p: string, method = 'GET') =>
   fetch(base + p, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } });
@@ -180,7 +181,7 @@ describe('starting the survey (S3)', () => {
 
   it('is refused for an activity that is not a survey', async () => {
     const r = await signedLaunch(base, ks, { sub: 'other', [CLAIM.custom]: { activity_id: 'sim-sales-process' } });
-    const token = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
+    const token = await tokenFromRedirect(base, r);
     const s = await asStudent(token, '/survey/start', 'POST');
     expect(s.status).toBe(409);
     expect(((await s.json()) as any).error.code).toBe('NOT_A_SURVEY');
@@ -322,7 +323,7 @@ describe('no second chance (§5a)', () => {
 describe('the landing status of other activities (S1)', () => {
   it('reads Completed from the completion record, and may be opened again while the session is live', async () => {
     const r = await signedLaunch(base, ks, { sub: 'sim-learner', [CLAIM.custom]: { activity_id: 'sim-sales-process' } });
-    const token = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
+    const token = await tokenFromRedirect(base, r);
     expect(await status(token)).toMatchObject({ status: 'not_started', kind: 'activity' });
     await m.completionDb.update(learnerOf('sim-learner'), 'sim-sales-process', { status: 'completed', gradeState: 'failed' });
     expect(await status(token)).toEqual({ status: 'completed', kind: 'activity', grade: 'pending', canOpen: true, testMode: false });

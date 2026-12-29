@@ -25,6 +25,7 @@ import fs              from 'fs';
 import path            from 'path';
 import { errorHandler }     from './middleware/errorHandler';
 import { requestLogger }    from './middleware/requestLogger';
+import { framingHeaders }   from './config/framing';
 
 export type { AppKind };
 
@@ -55,6 +56,16 @@ export function buildApp(kind: AppKind, parts: { student?: MountRoutes; admin?: 
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));
   app.use(requestLogger);
+
+  // Who may frame this function's pages (A8, config/framing.ts): Canvas for the student function,
+  // nobody for the admin function. On every response, the launch and setup pages included.
+  const framing = framingHeaders(kind);
+  if (Object.keys(framing).length) {
+    app.use((_req, res, next) => {
+      for (const [k, v] of Object.entries(framing)) res.setHeader(k, v);
+      next();
+    });
+  }
 
   // CORS — with one origin per function the apps call their own function, so CORS is only needed
   // for local development and for a deliberate cross-origin setup. Lock down with

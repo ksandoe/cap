@@ -17,6 +17,9 @@ import { logger }           from './services/eventLogger';
 import { toolJwksHandler }   from './services/lti/toolKey';
 import { EVENTS }           from '@cap/shared';
 import { authMiddleware }   from './middleware/auth';
+import { parseFrameAncestors } from './config/framing';
+import { exchangeLaunchCodeRoute } from './services/identity/launchCode';
+import { asyncRouter }      from './middleware/asyncRouter';
 
 export function mountStudentRoutes(app: express.Express): void {
   // CAP_MODE=test makes every course a test course (docs/decisions/2026-12-test-mode.md). Say so
@@ -29,8 +32,21 @@ export function mountStudentRoutes(app: express.Express): void {
     logger.warn(EVENTS.CAP_MODE_UNRECOGNISED, { message: 'CAP_MODE is neither "test" nor "production": production rules apply.' });
   }
 
+  // Framing (A8, config/framing.ts). Unset means no policy: say so on a deployed function.
+  const frames = parseFrameAncestors(process.env.FRAME_ANCESTORS);
+  if (frames.invalid.length) {
+    logger.warn(EVENTS.FRAME_ANCESTORS_INVALID, { ignored: frames.invalid.length, message: 'FRAME_ANCESTORS has entries that are not origins (https://host); they are ignored.' });
+  }
+  if (frames.origins.length === 0 && process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    logger.warn(EVENTS.FRAME_ANCESTORS_NOT_SET, { message: 'FRAME_ANCESTORS is not set: any site can frame the student app. Set it to the Canvas origins.' });
+  }
+
   // ── Public ────────────────────────────────────────────────────────────────
   app.use('/lti', ltiRouter);
+  // A3: the one-time code from a launch address, exchanged once for the session token.
+  const launchCodeRouter = asyncRouter();
+  launchCodeRouter.post('/exchange', exchangeLaunchCodeRoute);
+  app.use('/launch-code', launchCodeRouter);
   // The tool's PUBLIC key, for Canvas's developer key (Public JWK URL). Public data only.
   app.get('/.well-known/jwks.json', toolJwksHandler);
 
