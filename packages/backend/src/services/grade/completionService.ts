@@ -14,7 +14,9 @@
  *                           status completed, gradeState pending (or 'none'
  *                           when the launch carried no line item).
  *   - recordGradeOutcome()— after the post: posted, or failed with a short
- *                           reason code and an incremented attempt count.
+ *                           reason code and an incremented attempt count, or
+ *                           'none' (not_gradable) when Canvas refuses the score
+ *                           for good (422, see isNotGradable).
  *   - retryGradePost()    — repost from the stored fields (no session needed);
  *                           used by the next launch and the admin action.
  *
@@ -156,6 +158,32 @@ function scrubPosting(posting: any) {
 }
 
 /**
+ * Canvas answers a score post with 422 when it will never accept that score: the person is not
+ * a student in the course (an instructor or TA testing the activity, or an enrolment that has
+ * ended). Retrying cannot help, so the record stops owing a grade: gradeState 'none' with
+ * gradeLastReason 'not_gradable', and the posting fields are scrubbed as for any 'none'.
+ * A 422 from the token step is a different problem (CAP's own credentials) and stays 'failed'.
+ */
+export function isNotGradable(failure: { step?: string; status?: number }): boolean {
+  return failure.status === 422 && failure.step !== 'token';
+}
+
+/** The record update for a failed post: failed (retried later) or not gradable (never retried). */
+function failureUpdate(failure: { step?: string; status?: number }, attempts: number, posting: any): Record<string, unknown> {
+  if (isNotGradable(failure)) {
+    return {
+      gradeState: 'none', gradePostAttempts: attempts, gradeLastReason: 'not_gradable',
+      posting: scrubPosting(posting), updatedAt: now(),
+    };
+  }
+  return {
+    gradeState: 'failed', gradePostAttempts: attempts,
+    gradeLastReason: `${failure.step}${failure.status ? `:${failure.status}` : ''}`,
+    updatedAt: now(),
+  };
+}
+
+/**
  * Completion hook — call BEFORE the grade post is attempted. Writes the
  * durable record as pending (or 'none' when this launch had no grade line, as
  * on the course-navigation placement). If the post then fails, the record is
@@ -205,12 +233,7 @@ export async function recordGradeOutcome(session: any, gradeError?: GradeFailure
 
     const attempts = (existing.gradePostAttempts ?? 0) + 1;
     if (gradeError) {
-      await completionDb.update(key.learnerKey, key.activityId, {
-        gradeState:        'failed',
-        gradePostAttempts: attempts,
-        gradeLastReason:   `${gradeError.step}${gradeError.status ? `:${gradeError.status}` : ''}`,
-        updatedAt:         now(),
-      });
+      await completionDb.update(key.learnerKey, key.activityId, failureUpdate(gradeError, attempts, existing.posting));
     } else {
       await completionDb.update(key.learnerKey, key.activityId, {
         gradeState:        'posted',
@@ -253,16 +276,14 @@ export async function retryGradePost(record: any): Promise<{ posted: boolean; re
     return { posted: true };
   } catch (err) {
     const failure = describeGradeFailure(err);
-    await safe(() => completionDb.update(key.learnerKey, key.activityId, {
-      gradeState: 'failed', gradePostAttempts: attempts,
-      gradeLastReason: `${failure.step}${failure.status ? `:${failure.status}` : ''}`,
-      updatedAt: now(),
-    }), 'retry-mark-failed');
+    const notGradable = isNotGradable(failure);
+    await safe(() => completionDb.update(key.learnerKey, key.activityId,
+      failureUpdate(failure, attempts, record.posting)), 'retry-mark-failed');
     logger.warn(EVENTS.GRADE_RETRY, {
       recordRef: recordRef(record.learnerKey, record.activityId), activityId: record.activityId, posted: false,
-      reason: `${failure.step}${failure.status ? `:${failure.status}` : ''}`,
+      reason: notGradable ? 'not_gradable' : `${failure.step}${failure.status ? `:${failure.status}` : ''}`,
     });
-    return { posted: false, reason: failure.step };
+    return { posted: false, reason: notGradable ? 'not_gradable' : failure.step };
   }
 }
 
