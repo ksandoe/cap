@@ -87,7 +87,18 @@ Run against the dev Canvas with the lifecycle test activity and `CANVAS_MODE=liv
 
 | # | What | Status | Where | What David should check |
 |---|---|---|---|---|
-| 31 | **GitHub reports 18 known vulnerabilities in the dependencies on `main`** (2 critical, 1 high, 15 moderate), as shown when pushing on 2026-12-15. They have not been triaged: which are in the deployed backend rather than in build or test tooling, and which are reachable. | **Open** | the repository's Dependabot alerts page (needs repository access) | Triage before launch; fix or accept each critical and high one with a reason. |
+| 31 | **Dependency alerts triaged (2026-12-29).** GitHub listed 21 open alerts (2 critical, 3 high, 16 moderate). All are fixed by upgrades except two moderate ones, which are accepted (below). `npm audit` then reports only those two. | **Fixed except two accepted** (not deployed) | §4a below | Confirm the two acceptances. Re-check the alerts page before go-live. |
+
+### Dependency triage (2026-12-29, Claude for Kent)
+
+| Package | Alerts | Where it runs | Done |
+|---|---|---|---|
+| `vitest`, `@vitest/mocker`, `tinypool` | 2 critical, 9 moderate | Tests only (developer machines and CI); never deployed | Upgraded to vitest 4.1.12 in every workspace |
+| `axios` | 1 high, 1 moderate | Backend (deployed): the AI calls | Upgraded to 1.23 |
+| `react-router` (`react-router-dom`) | 2 high, 3 moderate | Student and admin apps (deployed) | Upgraded to 7.18. CAP uses only the plain router (no data loaders or server rendering), so the flagged functions were not reachable, but the upgrade removes the question |
+| `uuid` | 3 moderate | Backend and sim server | Upgraded to 11.1. CAP never passes the buffer argument the advisory concerns |
+| `semver` | moderate (from `npm audit`) | Build tooling | Fixed by `npm audit fix` |
+| **`quill` 1.3.7 (via `react-quill`)** | 1 moderate (XSS, CVE-2021-3163; the CVE is disputed) | Admin app's rich-text editor, used only by signed-in authors | **Accepted.** No fixed 1.x exists. Authored HTML is sanitised with DOMPurify before any student sees it (`frontend-student/.../blocks.tsx`). Moving to Quill 2 means replacing `react-quill`; revisit after the pilot |
 
 ## 5. Before any real student launches
 
@@ -103,7 +114,7 @@ This is the list of things that must be true. Items marked (K) are Kent's to do 
 8. The activity binding (A7) is deployed and Mir's answers on course copies and the production path are recorded. (A, K) *A7 deployed 2026-12-22; Mir's answers still to record.*
 9. The GitGuardian alert raised against the repository is resolved (closed as a false positive, or the secret it names is rotated). (K)
 10. The extract tool's use, storage and access rules for real data are written down. (D)
-11. The critical and high dependency alerts (row 31) are fixed or accepted with a written reason. (K, A, D)
+11. The critical and high dependency alerts (row 31) are fixed or accepted with a written reason. (K, A, D) *Done 2026-12-29: all fixed except `quill` (moderate, accepted, §4a).*
 12. The admin app is deployed as its own function (row 38): any `ADMIN_PASSKEY` is removed from `cap/prod/app`, the student zip has no admin app, and the admin address works. (K, D)
 13. The consent survey launch (rows 45 and 46) is built and tested end to end on the dev Canvas before week 1, which needs the activity binding (A7) built, not only designed. (K, A, D) *A7 deployed and S1–S5 built 2026-12-22; S6 and the end-to-end test (S7) remain.*
 14. Only instructors can choose an unmapped assignment's activity (row 48); students see "not set up yet". (K, D) *Built 2026-12-23 (`docs/decisions/2026-12-test-mode.md`).*

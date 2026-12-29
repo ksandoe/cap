@@ -172,7 +172,7 @@ const launch = (custom?: Record<string, unknown>, extra?: Record<string, unknown
 
 /** The payload of the one LTI_LAUNCH_CLAIMS log line a launch writes. */
 function claimsLogPayload(spy: ReturnType<typeof vi.spyOn>): any {
-  const call = spy.mock.calls.find(c => String(c[0]).includes('LTI_LAUNCH_CLAIMS'));
+  const call = (spy.mock.calls as unknown[][]).find(c => String(c[0]).includes('LTI_LAUNCH_CLAIMS'));
   expect(call, 'expected an LTI_LAUNCH_CLAIMS log line').toBeTruthy();
   return call![1];
 }
