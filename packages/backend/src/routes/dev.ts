@@ -25,6 +25,7 @@ import { logger }               from '../services/eventLogger';
 import { EVENTS, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import { serverMode }           from '../config/capMode';
 import { loadActivities }       from '../services/activity/activityCatalog';
+import { issueLaunchCodeForToken } from '../services/identity/launchCode';
 
 export const devRouter = asyncRouter();
 
@@ -72,7 +73,9 @@ devRouter.get('/launch', async (req: Request, res: Response) => {
     const instructor = req.query.instructor === '1' ? '&instructor=1' : '';
     // ?landing=1 sends the browser to the landing page, as a Canvas assignment launch does.
     const page = req.query.landing === '1' ? '/landing' : '/launch';
-    res.redirect(`${frontendUrl}${page}?token=${sessionToken}&phase=${redirectPhase}&key=${sessionKey}&persona=${persona}${instructor}`);
+    // A one-time code, never the session token, as a real launch does (A3, launchCode.ts).
+    const code = await issueLaunchCodeForToken(sessionToken);
+    res.redirect(`${frontendUrl}${page}?code=${code}&phase=${redirectPhase}&key=${sessionKey}&persona=${persona}${instructor}`);
   } catch (err) {
     logger.error(EVENTS.LTI_LAUNCH_FAILED, { error: String(err), source: 'dev-launch' });
     const code = err instanceof Error ? err.message : 'UNKNOWN';

@@ -26,6 +26,7 @@ import type { Server } from 'http';
 import { TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import { setPlatformEnv, startKeyServer, launch as signedLaunch, CLAIM, ROLE, PLATFORM, DEPLOYMENT, type KeyServer } from './helpers/fakePlatform';
 import { bindPlacement } from './helpers/bindPlacement';
+import { tokenFromRedirect } from './helpers/launchCode';
 
 const SECRET = 's'.repeat(48);
 const HOST = 'survey.example.test';
@@ -87,7 +88,7 @@ const launchAt = (ctx: string, link: string, extra: Record<string, unknown> = {}
 async function tokenAt(ctx: string, link: string, extra: Record<string, unknown> = {}): Promise<string> {
   const r = await launchAt(ctx, link, extra);
   expect(r.status).toBe(302);
-  return new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
+  return await tokenFromRedirect(base, r);
 }
 const ticketIn = (html: string) => /name="ticket" value="([^"]+)"/.exec(html)?.[1] ?? '';
 const offered = (html: string, id: string) => new RegExp(`value="${id}" required`).test(html);

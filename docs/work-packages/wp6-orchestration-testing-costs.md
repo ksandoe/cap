@@ -80,7 +80,11 @@ The `aud` and `deployment_id` checks are the important ones. Canvas hosted by In
 
 **Status (2026-12-22):** built by Claude for Kent from the design in PR 96, because the consent survey needs it before week 1. See `docs/decisions/2026-12-activity-binding.md`. Deployed the same day (student function v17, admin function v1).
 
+**Status of A3 (2026-12-29):** built by Claude for Kent before the production review (`docs/readiness/`): a one-time code in the launch address, exchanged once by the student app; a fresh code for each new tab. See `docs/pre-launch-review-list.md` row 3. Not deployed.
+
 **A8. Say who may frame us.** The app sends no framing headers today, so any site can put it in a frame. The target flow needs Canvas to frame the landing page, and nobody else should. Add `Content-Security-Policy: frame-ancestors` with the Canvas origins, read from configuration (the Canvas addresses are not written in the repository), and do not send `X-Frame-Options: DENY` or `SAMEORIGIN`, which would block Canvas too. Check that the student app, the landing page and the launch response all carry it.
+
+**Status (2026-12-29):** built by Claude for Kent (`config/framing.ts`; `FRAME_ANCESTORS` on the student function; the admin function refuses all framing). See `docs/pre-launch-review-list.md` row 6. Not deployed.
 **Done when:** a test shows the header on those responses, and the landing page still loads inside a frame from an allowed origin in a browser.
 
 ## 4. Part B: activity to grade return (phase 2)

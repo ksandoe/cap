@@ -74,6 +74,10 @@ export interface CheckinQuestion {
 }
 
 export const api = {
+  launchCode: {
+    /** Exchange a launch address's one-time code for the session token (A3). Needs no token. */
+    exchange: (code: string) => request<{ sessionToken: string }>('POST', '/launch-code/exchange', { code }),
+  },
   survey: {
     /** Issue a survey ticket; answers the survey address to go to (WP7 S3). */
     start: () => request<{ redirect: string }>('POST', '/survey/start'),
@@ -85,6 +89,8 @@ export const api = {
     status:           ()                     => request<LandingStatus>('GET', '/session/status'),
     /** Test courses only: remove this learner's sessions, completion and simulator documents. */
     startOver:        ()                     => request<{ ok: true }>('POST', '/session/start-over'),
+    /** A one-time code that signs a new tab in to this session (A3). */
+    launchCode:       ()                     => request<{ code: string }>('POST', '/session/launch-code'),
     submitCheckin:    (id: string, responses: any) => request<any>('POST', `/session/${id}/checkin`, { responses }),
     verifySap:        (id: string)           => request<any>('POST', `/session/${id}/verify-sap`),
     verifyStatus:     (id: string)           => request<any>('GET',  `/session/${id}/verify-status`),

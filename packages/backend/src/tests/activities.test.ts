@@ -25,6 +25,7 @@ import path from 'path';
 import type { Server } from 'http';
 import { setPlatformEnv, startKeyServer, launch as signedLaunch, CLAIM, PLATFORM, type KeyServer } from './helpers/fakePlatform';
 import { bindPlacement } from './helpers/bindPlacement';
+import { tokenFromRedirect } from './helpers/launchCode';
 
 const HOST = 'survey.example.test';
 const ADDRESS = `https://${HOST}/jfe/form/SV_act1`;
@@ -90,7 +91,7 @@ async function launchAs(sub: string, ctx: string, link: string): Promise<string>
     [AGS]: { lineitem: LINEITEM, scope: ['https://purl.imsglobal.org/spec/lti-ags/scope/score'] },
   });
   expect(r.status).toBe(302);
-  const token = new URL(r.headers.get('location') ?? '').searchParams.get('token') ?? '';
+  const token = await tokenFromRedirect(base, r);
   expect(token).not.toBe('');
   return token;
 }

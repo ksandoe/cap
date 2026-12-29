@@ -135,7 +135,7 @@ An IAM user of their own, with MFA, so that every action is logged under their n
 5. Record it in the table above and tell David (he reviews identity and privacy changes). To remove access, delete the user (deactivate and delete the access key first).
 
 ## What the logs contain
-- Each request's **method and path**. Never the query string, so session tokens that travel in addresses (`?token=`) are not logged.
+- Each request's **method and path**. Never the query string. Session tokens no longer travel in addresses at all: a launch carries a one-time code that works once, for two minutes (`docs/pre-launch-review-list.md` row 3). The path of a `/session/:id` call contains the session ID.
 - **Event names with the session ID** that goes with them (for example `SESSION_CREATED`), module IDs, and error text.
 - **No secrets**: the loader and the secret checks log names only, never values.
 - Session IDs are random identifiers, not credentials. They are still worth treating as sensitive, because the session routes do not yet check that the ID in an address belongs to the caller's token (on the hardening list). Anyone who can read the logs can see IDs, so keep log access to people who need it.
