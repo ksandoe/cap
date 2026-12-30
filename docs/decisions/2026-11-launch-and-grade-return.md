@@ -201,7 +201,7 @@ One item per **learner × activity**. Key: `learnerKey` (PK) + `activityId` (SK)
 
 ### 9.5 Open questions for David
 
-1. **Retention period.** Work-package default suggestion: until end of semester. Confirm, or align with whatever `evalDb` research records use.
+1. **Retention period.** Work-package default suggestion: until end of semester. Confirm, or align with whatever `evalDb` research records use. *Decided (Kent, 2026-12-30): a fixed date per term, `RECORD_EXPIRES_ON` (2027-12-31 for Spring 2027), for completion, simulation and evaluation records alike. See `docs/pre-launch-review-list.md` row 15.*
 2. **New table vs. reuse.** Is a separate `cap-completions` table acceptable, or should durable per-learner state live somewhere else? Requires Kent to create the table and grant the function access (same pattern as `cap-sessions`).
 3. **`in_progress` staleness.** An interrupted session leaves `status: in_progress` until TTL — the landing page would say "in progress" for a dead session. Acceptable for v1, or should the record distinguish interrupted?
 4. **`gradeState: 'none'`** for launches without a line item — okay to add this fourth state, or prefer `gradeState` absent?

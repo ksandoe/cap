@@ -37,6 +37,7 @@ import { recipeDb }           from '../../db/recipeDb';
 import { paramDb }            from '../../db/paramDb';
 import { moduleConfigDb, DEFAULT_THRESHOLDS, recipeIdOf, sessionRecipeId } from '../../db/moduleConfigDb';
 import { evalDb }             from '../../db/evalDb';
+import { recordExpiry }       from '../../config/retention';
 import { logger }             from '../eventLogger';
 import {
   getOrCreateSimInstance, resolveActivity, toRecipeParameters, verifySimActivity,
@@ -472,6 +473,7 @@ export async function completeSession(req: Request, res: Response): Promise<void
     transcript:    (transcript ?? []).filter((t: any) => !t.hidden)
                      .map(({ role, content }: any) => ({ role, content })),
     completedAt:   now(),
+    ttl:           recordExpiry(null),             // the fixed date, or none (config/retention.ts)
   }).catch(err => logger.error('EVAL_RECORD_FAILED', { sessionId: id, error: String(err) }));
 
   await finishSession(session, badgeAwarded);

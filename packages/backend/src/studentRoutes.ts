@@ -18,6 +18,7 @@ import { toolJwksHandler }   from './services/lti/toolKey';
 import { EVENTS }           from '@cap/shared';
 import { authMiddleware }   from './middleware/auth';
 import { parseFrameAncestors } from './config/framing';
+import { recordExpiryState } from './config/retention';
 import { exchangeLaunchCodeRoute } from './services/identity/launchCode';
 import { asyncRouter }      from './middleware/asyncRouter';
 
@@ -39,6 +40,17 @@ export function mountStudentRoutes(app: express.Express): void {
   }
   if (frames.origins.length === 0 && process.env.AWS_LAMBDA_FUNCTION_NAME) {
     logger.warn(EVENTS.FRAME_ANCESTORS_NOT_SET, { message: 'FRAME_ANCESTORS is not set: any site can frame the student app. Set it to the Canvas origins.' });
+  }
+  // Student records expire on RECORD_EXPIRES_ON (config/retention.ts). Say so when it can't apply.
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    const expiry = recordExpiryState();
+    if (expiry.state === 'unset') {
+      logger.warn(EVENTS.RECORD_EXPIRY_NOT_SET, { message: 'RECORD_EXPIRES_ON is not set: student records use rolling timers, and evaluation records never expire.' });
+    } else if (expiry.state === 'invalid') {
+      logger.warn(EVENTS.RECORD_EXPIRY_INVALID, { message: 'RECORD_EXPIRES_ON is not a date (YYYY-MM-DD): student records use rolling timers.' });
+    } else if (expiry.state === 'past') {
+      logger.warn(EVENTS.RECORD_EXPIRY_PAST, { date: expiry.date, message: 'RECORD_EXPIRES_ON has passed: new student records use rolling timers. Set the next term\'s date.' });
+    }
   }
 
   // ── Public ────────────────────────────────────────────────────────────────

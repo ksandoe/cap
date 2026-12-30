@@ -28,6 +28,7 @@ import { surveyAddressProblem } from '../../config/surveyHosts';
 import { retryGradePost, recordRef } from '../grade/completionService';
 import { logger } from '../eventLogger';
 import { EVENTS, PHASES } from '@cap/shared';
+import { recordExpiry } from '../../config/retention';
 
 const TICKET_TTL_DAYS = () => parseInt(process.env.SURVEY_TICKET_TTL_DAYS ?? '30', 10);
 const RECORD_TTL_DAYS = () => parseInt(process.env.COMPLETION_RECORD_TTL_DAYS ?? '120', 10);
@@ -185,7 +186,7 @@ export async function completeSurvey(req: Request, res: Response): Promise<void>
   const { learnerKey, activityId } = t.row;
   // Only the call whose conditional write succeeds is 'won'; it alone posts the grade.
   const claim = await completionDb.claimSurveyCompletion(
-    learnerKey, activityId, t.hash, now(), epoch() + RECORD_TTL_DAYS() * 24 * 3600);
+    learnerKey, activityId, t.hash, now(), recordExpiry(RECORD_TTL_DAYS())!);
 
   if (claim === 'won') {
     // Grade 1.0 from the completion record (the session may be long gone).
