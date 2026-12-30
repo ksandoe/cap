@@ -13,6 +13,7 @@ import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { Recipe, CheckinResponse, RecipeDraft, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import { SIM_STATE_TTL_DAYS } from '../config/env';
+import { recordExpiry } from '../config/retention';
 import type { ModuleConfig } from './moduleConfigDb';
 
 // In Lambda the deployment dir is read-only — use /tmp (per-container,
@@ -911,7 +912,7 @@ export const localSimDb = {
     let ctr = t.find(x => x.pk === pk && x.sk === sk);
     if (!ctr) { ctr = { pk, sk, n: 0 }; t.push(ctr); }
     ctr.n += 1;
-    ctr.ttl = Math.floor(Date.now() / 1000) + SIM_STATE_TTL_DAYS * 24 * 3600;
+    ctr.ttl = recordExpiry(SIM_STATE_TTL_DAYS)!;
     for (const [k, v] of Object.entries(setIfAbsent ?? {}))
       if (ctr[k] === undefined) ctr[k] = v;
     save();

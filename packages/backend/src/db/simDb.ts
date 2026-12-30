@@ -41,6 +41,7 @@ import type {
 } from '@cap/sim-shared';
 import { SIM_STATE_TTL_DAYS, USE_LOCAL_DB } from '../config/env';
 import { localSimDb } from './localStore';
+import { recordExpiry } from '../config/retention';
 
 // ── Key helpers ──────────────────────────────────────────────────────────────
 
@@ -62,8 +63,9 @@ interface StoredEvent {
   relativeMs: number;
 }
 
+/** RECORD_EXPIRES_ON when set, otherwise SIM_STATE_TTL_DAYS from now (config/retention.ts). */
 function ttl(): number {
-  return Math.floor(Date.now() / 1000) + SIM_STATE_TTL_DAYS * 24 * 3600;
+  return recordExpiry(SIM_STATE_TTL_DAYS)!;
 }
 
 /** Strip store-internal keys so a `doc`/`instance`/`event` value is pure model. */

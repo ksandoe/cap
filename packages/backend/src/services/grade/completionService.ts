@@ -35,11 +35,11 @@ import { postGradeToCanvas } from './gradeService';
 import { describeGradeFailure } from './gradeDiagnostics';
 import { logger } from '../eventLogger';
 import { EVENTS, type GradeFailure } from '@cap/shared';
+import { recordExpiry } from '../../config/retention';
 
-// Retention is an open question for David (§9.5); 120 days matches the
-// simulator-state retention until he says otherwise.
+// Records expire on RECORD_EXPIRES_ON (Kent, 2026-12-30; config/retention.ts). This rolling
+// timer applies only when no date is set.
 const RECORD_TTL_DAYS = parseInt(process.env.COMPLETION_RECORD_TTL_DAYS ?? '120', 10);
-const ttlIn = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
 const now  = () => new Date().toISOString();
 
 const KEY = (learnerKey: string, activityId: string) => ({ learnerKey, activityId });
@@ -122,7 +122,7 @@ export async function noteLaunch(ctx: {
         attemptCount: ctx.attemptNumber ?? 1,
         posting,
         createdAt: now(), updatedAt: now(),
-        ttl: ttlIn(RECORD_TTL_DAYS * 24 * 3600),
+        ttl: recordExpiry(RECORD_TTL_DAYS),
       });
     }
 
@@ -203,7 +203,7 @@ export async function recordCompletion(
       posting:       { ...(existing?.posting ?? {}), ...definedOnly(postingFrom(session)) },
       completedAt:   now(),
       updatedAt:     now(),
-      ttl:           ttlIn(RECORD_TTL_DAYS * 24 * 3600),
+      ttl:           recordExpiry(RECORD_TTL_DAYS),
     };
     // A completed-but-not-passed attempt with a grade line posts nothing by
     // policy — record WHY so the admin view doesn't read it as a failed post.

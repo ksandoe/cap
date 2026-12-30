@@ -28,6 +28,8 @@ export interface EvalRecord {
   evaluation:    unknown;
   transcript:    { role: string; content: string }[];
   completedAt:   string;
+  /** RECORD_EXPIRES_ON as epoch seconds (config/retention.ts); absent when no date is set. */
+  ttl?:          number;
 }
 
 const ddb   = makeDocClient();

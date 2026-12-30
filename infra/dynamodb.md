@@ -51,8 +51,9 @@
   sales documents, and event log for one activity. Keyed by
   `SimScope { learnerKey, activityId }`, NOT by session: sessions are
   deleted at completion, but students revisit their documents, so sim
-  state expires on its own timer (`SIM_STATE_TTL_DAYS`, provisional
-  default 120 ≈ one semester; pending David's confirmation). Document
+  state expires on the fixed date `RECORD_EXPIRES_ON` (Kent, 2026-12-30;
+  `config/retention.ts`), or on `SIM_STATE_TTL_DAYS` (default 120) from
+  the last write when no date is set. Document
   `createdAt` timestamps are stored for the Document Flow view but are
   never exported to research or evaluation records.
 - **PK:** `pk` (String) = `learnerKey` — the opaque HMAC learner key
