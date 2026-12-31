@@ -77,7 +77,7 @@ The full record is `docs/pre-launch-review-list.md`. David's review checks each 
 
 ## 7. Testing evidence
 
-- **Functional testing on the dev Canvas** by Aliyah (student analyst, not one of the builders), following `test-protocol.md`, on **(date)**. Result: **(n of n gating tests passed; exceptions listed)**.
+- **Functional testing on the dev Canvas** by Aliyah (student developer on the project), following the written protocol in `test-protocol.md` step by step, against one fixed deployed version, as a student and with the PI as instructor, on **(date)**. Result: **(n of n gating tests passed; exceptions listed)**.
 - **Security and privacy review** by David, following `security-review.md`, on **(date)**. Result: **(signed off / signed off with conditions)**.
 - **Automated tests:** **(n)** backend tests run on every change. Changes merge only with passing checks and the PI's approval.
 - **Already shown on the dev Canvas** (December 2026): verified launches, the first real grade post, and assignment mapping at first launch.
