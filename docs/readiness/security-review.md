@@ -69,6 +69,7 @@ Do this after Mir creates the production key and before the smoke test (`test-pr
 | 5.9 | `RECORD_EXPIRES_ON` set on the production student function (no `RECORD_EXPIRY_*` warning at cold start); time to live on for `cap-completions`, `cap-sim-state`, `cap-evaluations`; log retention 180 days | | |
 | 5.10 | The GitGuardian alert on the repository is resolved | | |
 | 5.11 | A rollback version is noted for the function | | |
+| 5.12 | **No developer test harness in production:** `NODE_ENV=production` and `ENABLE_DEV_ROUTES` not set on the production student function. Opening the production address by itself shows "Activities open from your Canvas course", not a simulated course with test students, and `/dev/modules` answers 404 (pre-launch row 52). It is on in dev, by design, for testing modules apart from Canvas | | |
 
 ## 6. Findings log
 
