@@ -24,7 +24,7 @@
 | Document | For | Written by | Run or completed by |
 |---|---|---|---|
 | [`readiness-summary.md`](readiness-summary.md) | Mir's team | Claude for Kent | Kent supplied the facts; the results come from the two documents below |
-| [`test-protocol.md`](test-protocol.md) | Evidence that CAP works in Canvas as a student and an instructor would use it | Claude for Kent | **Aliyah** (student developer) runs it, with Kent as the instructor and David as the second student |
+| [`test-protocol.md`](test-protocol.md) | Evidence that CAP works in Canvas as a student and an instructor would use it | Claude for Kent | **Aliyah** (student developer) runs all of it in test mode, including the setup steps; Kent only creates the empty assignments and does one Test Student check. Production rules are tested in §7 |
 | [`security-review.md`](security-review.md) | Evidence that the student app's security and privacy decisions are sound and built as described | Claude for Kent | **David** reviews and signs off; Kent and Devin supply configuration evidence |
 
 The detailed records stay where they are: `docs/pre-launch-review-list.md` (every security and privacy decision), `docs/decisions/` and `infra/`. The package points to them and does not copy them.
@@ -46,7 +46,7 @@ These must be true, or be stated in the summary as open with a reason Mir can ac
 | When | What | Who |
 |---|---|---|
 | 2026-12-28 to 12-31 | Close or accept the gaps in gate 1 (built and deployed 12-29) | Claude builds, David reviews, Devin deploys, Kent configures |
-| 2027-01-02 to 01-05 | Aliyah runs the protocol; David runs the review | Aliyah, David |
+| 2027-01-02 to 01-05 | Aliyah runs the protocol; David runs the review. The two are independent: neither waits on the other, and each works only with Kent | Aliyah, David |
 | 2027-01-05 | Fix or explain failures; fill in the summary | Kent, Claude |
 | **2027-01-06** | **Package to Mir** | Kent |
 | After Mir approves | Production developer key, production function and secrets, the production checklist, then a smoke test in a sandbox course on production Canvas (`test-protocol.md` §7) | Mir, Kent, Devin, Aliyah |

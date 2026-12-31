@@ -77,7 +77,7 @@ The full record is `docs/pre-launch-review-list.md`. David's review checks each 
 
 ## 7. Testing evidence
 
-- **Functional testing on the dev Canvas** by Aliyah (student developer on the project), following the written protocol in `test-protocol.md` step by step, against one fixed deployed version, as a student and with the PI as instructor, on **(date)**. Result: **(n of n gating tests passed; exceptions listed)**.
+- **Functional testing on the dev Canvas** by Aliyah (student developer on the project), following the written protocol in `test-protocol.md` step by step, against one fixed deployed version, on **(date)**. The dev run used CAP's test mode, which lets a student set up assignments and adds a test banner; everything else (launch, progress, grades, access) behaves as in production. The production rules (only instructors set up assignments, no test features) are checked in the production sandbox course (§10, item 3; `test-protocol.md` §7). Result: **(n of n gating tests passed; exceptions listed)**.
 - **Security and privacy review** by David, following `security-review.md`, on **(date)**. Result: **(signed off / signed off with conditions)**.
 - **Automated tests:** **(n)** backend tests run on every change. Changes merge only with passing checks and the PI's approval.
 - **Already shown on the dev Canvas** (December 2026): verified launches, the first real grade post, and assignment mapping at first launch.
@@ -100,5 +100,5 @@ The full record is `docs/pre-launch-review-list.md`. David's review checks each 
 
 1. A production LTI 1.3 developer key with the configuration in §2, and its deployment, limited to MINS 301.
 2. The production key's Public JWK URL set to CAP's production key address (given separately, not in this document).
-3. A sandbox course on production Canvas, with Kent as instructor and Aliyah enrolled as a student, for a short smoke test before students arrive (`test-protocol.md` §7).
+3. A sandbox course on production Canvas, with Kent as instructor and Aliyah enrolled as a student, to test the production rules and run a short smoke test before students arrive (`test-protocol.md` §7).
 4. Any questions or conditions, which we will answer in this document before go-live.
