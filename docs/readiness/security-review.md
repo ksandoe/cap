@@ -72,6 +72,8 @@ Do this after Mir creates the production key and before the smoke test (`test-pr
 
 ## 6. Findings log
 
+**Keep this log in your own copy and send it to Kent; never add findings to the repository.** The repository is public, and an unfixed weakness must not be published. Once each finding is fixed or accepted, Kent adds a summary here and to the package.
+
 Add one row per finding. Severity: **High** (must be fixed before go-live), **Medium** (fix before go-live or accept in writing), **Low** (fix later).
 
 | # | Finding | Severity | Owner | Status |

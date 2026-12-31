@@ -1,6 +1,6 @@
 # Production readiness package
 
-**Purpose.** Give Mir and his team the evidence they need to approve CAP for the production Canvas instance, for the MINS 301 pilot that starts on 2027-01-25. The case rests on evidence: tests run by someone other than the builders, a security and privacy review by someone other than the builders, and an honest list of what is still open.
+**Purpose.** Give Mir and his team the evidence they need to approve CAP for the production Canvas instance, for the MINS 301 pilot that starts on 2027-01-25. The case rests on evidence: a written test protocol run step by step against one fixed version, with every result recorded; a security and privacy review by someone other than the builders; and an honest list of what is still open.
 
 **Started:** 2026-12-28 (Claude, for Kent). **Target for the package to reach Mir:** 2027-01-06.
 
@@ -24,7 +24,7 @@
 | Document | For | Written by | Run or completed by |
 |---|---|---|---|
 | [`readiness-summary.md`](readiness-summary.md) | Mir's team | Claude for Kent | Kent supplied the facts; the results come from the two documents below |
-| [`test-protocol.md`](test-protocol.md) | Evidence that CAP works in Canvas as a student and an instructor would use it | Claude for Kent | **Aliyah** runs it, with Kent and David as second accounts |
+| [`test-protocol.md`](test-protocol.md) | Evidence that CAP works in Canvas as a student and an instructor would use it | Claude for Kent | **Aliyah** (student developer) runs it, with Kent as the instructor and David as the second student |
 | [`security-review.md`](security-review.md) | Evidence that the student app's security and privacy decisions are sound and built as described | Claude for Kent | **David** reviews and signs off; Kent and Devin supply configuration evidence |
 
 The detailed records stay where they are: `docs/pre-launch-review-list.md` (every security and privacy decision), `docs/decisions/` and `infra/`. The package points to them and does not copy them.
@@ -59,5 +59,6 @@ The window between 01-06 and 01-22 is short. If Aliyah or David are away over th
 
 - **Synthetic data only.** Tests use the dev Canvas course, where only Aliyah, David and Kent are enrolled, plus Canvas's Test Student. No real student data, at any point.
 - **No identifiers in evidence.** Screenshots and notes show no Canvas addresses, client or deployment IDs, keys, learner keys, session tokens or secrets. Crop or blur before saving. If one slips into a file, tell Kent; don't just delete it.
+- **Results and findings go to Kent, never into the repository.** The repository is public: test results, screenshots and review findings (especially anything not yet fixed) stay in the testers' own copies and are sent to Kent directly. A summary goes into this package once findings are fixed or accepted.
 - **Results reach Claude through Kent.** Aliyah and David can't use the Claude license.
 - **Nothing is tested against the production Canvas** until Mir has created the production key and asked for the smoke test.
