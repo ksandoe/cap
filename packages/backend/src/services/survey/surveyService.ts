@@ -25,7 +25,7 @@ import { completionDb } from '../../db/completionDb';
 import { moduleConfigDb } from '../../db/moduleConfigDb';
 import { sessionDb } from '../../db/sessionDb';
 import { surveyAddressProblem } from '../../config/surveyHosts';
-import { retryGradePost, recordRef } from '../grade/completionService';
+import { retryGradePost, recordRef, scrubPosting } from '../grade/completionService';
 import { logger } from '../eventLogger';
 import { EVENTS, PHASES } from '@cap/shared';
 import { recordExpiry } from '../../config/retention';
@@ -198,8 +198,7 @@ export async function completeSurvey(req: Request, res: Response): Promise<void>
         GRADE_WAIT_MS());
     } else {
       // No grade line on this launch (or the record was never written at launch): nothing to post.
-      const { ltiSub: _s, lineItemUrl: _u, ...rest } = record?.posting ?? {};
-      await completionDb.update(learnerKey, activityId, { gradeState: 'none', posting: rest });
+      await completionDb.update(learnerKey, activityId, { gradeState: 'none', posting: scrubPosting() });
     }
   }
   logger.info(EVENTS.SURVEY_COMPLETED, {

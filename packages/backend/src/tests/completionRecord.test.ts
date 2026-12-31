@@ -340,3 +340,78 @@ describe('admin grade routes', () => {
     expect(mine.recordRef).toMatch(/^[0-9a-f]{12}$/);
   });
 });
+
+describe('retakes and the owed grade (pre-launch rows 17, 33, 34)', () => {
+  const down = () => Object.assign(new Error('down'), { isAxiosError: true, response: { status: 503, data: 'x' } });
+  const sessionOf = async (token: string) =>
+    api.sessionDb.getSession(JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).sessionId) as Promise<any>;
+
+  it('a failing retake keeps an owed pass owed, and the pass is posted when Canvas is back', async () => {
+    const learner = `cr-owed-${++counter}`;
+    grade.post.mockRejectedValue(down());                       // Canvas is down throughout
+    await api.finishSession(await sessionOf(await launch(learner)), true);
+    expect((await record(learner)).gradeState).toBe('failed');
+
+    const retake = await launch(learner);                       // its launch retry fails too
+    grade.post.mockClear();
+    await api.finishSession(await sessionOf(retake), false);    // the retake does not pass
+    expect(grade.post).not.toHaveBeenCalled();                  // it posts nothing...
+
+    const rec = await record(learner);
+    expect(rec.gradeState).toBe('failed');                      // ...and the pass is still owed
+    expect(rec.gradeScore).toBe(1);
+    expect(rec.lastResult).toEqual({ score: 0, badgeAwarded: false });
+    expect(rec.posting?.ltiSub).toBe('sub-1');                  // a retry still needs these
+    expect(rec.posting?.lineItemUrl).toBe('https://canvas.example.test/lineitem/1');
+
+    grade.post.mockReset().mockResolvedValue(undefined);        // Canvas is back
+    await launch(learner);
+    await waitFor(async () => (await record(learner)).gradeState === 'posted');
+    expect(grade.post).toHaveBeenCalledTimes(1);
+    expect(grade.post.mock.calls[0][1]).toBe(1);                // the owed pass, not the 0
+    expect((await record(learner)).posting).toEqual({});
+  });
+
+  it('owes the lastResult score of a record written before gradeScore existed', async () => {
+    const learner = `cr-legacy-${++counter}`;
+    grade.post.mockRejectedValue(down());
+    await api.finishSession(await sessionOf(await launch(learner)), true);
+    const { gradeScore: _g, ...legacy } = await record(learner);
+    await api.completionDb.put(legacy);                         // as a record from before this change
+    expect((await record(learner)).gradeScore).toBeUndefined();
+
+    const retake = await launch(learner);
+    await api.finishSession(await sessionOf(retake), false);
+    const rec = await record(learner);
+    expect(rec.gradeState).toBe('failed');
+    expect(rec.gradeScore).toBe(1);
+  });
+
+  it('a passing retake starts a new grade cycle: the count, posted time and reason are reset', async () => {
+    const learner = `cr-cycle-${++counter}`;
+    await api.finishSession(await sessionOf(await launch(learner)), true);
+    const first = await record(learner);
+    expect(first.gradeState).toBe('posted');
+    expect(first.gradePostAttempts).toBe(1);
+    expect(first.gradePostedAt).toBeTruthy();
+
+    grade.post.mockRejectedValue(down());
+    await api.finishSession(await sessionOf(await launch(learner)), true);
+    const rec = await record(learner);
+    expect(rec.gradeState).toBe('failed');
+    expect(rec.gradePostAttempts).toBe(1);                      // this cycle's first try, not the second overall
+    expect(rec.gradePostedAt).toBeNull();                       // no stale success on a failed record
+    expect(rec.gradeLastReason).toMatch(/503/);
+    expect(rec.gradeScore).toBe(1);
+  });
+
+  it('a posted or failed-attempt record keeps none of the posting fields', async () => {
+    const posted = `cr-empty-${++counter}`;
+    await api.finishSession(await sessionOf(await launch(posted)), true);
+    expect((await record(posted)).posting).toEqual({});
+
+    const notPassed = `cr-empty-${++counter}`;
+    await api.finishSession(await sessionOf(await launch(notPassed)), false);
+    expect((await record(notPassed)).posting).toEqual({});
+  });
+});

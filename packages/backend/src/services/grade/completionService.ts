@@ -20,8 +20,13 @@
  *   - retryGradePost()    — repost from the stored fields (no session needed);
  *                           used by the next launch and the admin action.
  *
- * Privacy: `posting` holds the raw LTI sub and the line item address —
- * server-side only. listPendingGrades() strips it for admin views.
+ * Privacy: `posting` holds the raw LTI sub, the line item address, the context id, the LTI 1.1
+ * sourced id and the return address — server-side only, and only while a grade is owed. Once
+ * nothing is owed (posted or 'none') it is emptied (pre-launch row 17). listPendingGrades()
+ * strips it for admin views.
+ *
+ * The owed score is `gradeScore`, kept apart from `lastResult` (the latest attempt): a retake
+ * that posts nothing must not lose a pass that is still owed (pre-launch row 33).
  *
  * Every function swallows and logs its own errors (COMPLETION_RECORD_FAILED):
  * the record must never break a launch or a completion. If the table is
@@ -146,16 +151,17 @@ function definedOnly(obj: Record<string, unknown>) {
 }
 
 /**
- * Data minimization (Kent's review): once a grade is posted — or there was
- * never a grade line to post — the raw sub and the line item address are no
- * longer needed and are removed from the record. Anything still pending or
- * failed keeps them, because a retry needs them.
+ * Data minimization (Kent's review; pre-launch row 17): once a grade is posted — or there was
+ * never a grade line to post — nothing in `posting` is needed any more, so the whole of it is
+ * removed (raw sub, line item address, context id, sourced id, return address, session id).
+ * Anything still pending or failed keeps it, because a retry needs it. A later attempt that
+ * owes a grade brings fresh values from its own launch.
  */
-function scrubPosting(posting: any) {
-  if (!posting) return posting;
-  const { ltiSub: _sub, lineItemUrl: _url, ...rest } = posting;
-  return rest;
+export function scrubPosting(_posting?: unknown): Record<string, never> {
+  return {};
 }
+
+const owes = (record: any) => record?.gradeState === 'pending' || record?.gradeState === 'failed';
 
 /**
  * Canvas answers a score post with 422 when it will never accept that score: the person is not
@@ -199,18 +205,33 @@ export async function recordCompletion(
     const updates: Record<string, unknown> = {
       status:        'completed',
       lastResult:    { score, badgeAwarded },
-      gradeState:    session.agsEndpoint && willPost ? 'pending' : 'none',
-      posting:       { ...(existing?.posting ?? {}), ...definedOnly(postingFrom(session)) },
       completedAt:   now(),
       updatedAt:     now(),
       ttl:           recordExpiry(RECORD_TTL_DAYS),
     };
-    // A completed-but-not-passed attempt with a grade line posts nothing by
-    // policy — record WHY so the admin view doesn't read it as a failed post.
-    if (session.agsEndpoint && !willPost) updates.gradeLastReason = 'not_passed';
-    // 'none' is terminal — the posting fields (raw sub especially) are not
-    // needed and are scrubbed immediately.
-    if (updates.gradeState === 'none') updates.posting = scrubPosting(updates.posting);
+    if (session.agsEndpoint && willPost) {
+      Object.assign(updates, {
+        gradeState: 'pending', gradeScore: score,
+        posting: { ...(existing?.posting ?? {}), ...definedOnly(postingFrom(session)) },
+      });
+      // A new attempt starts a new grade cycle (pre-launch row 34): the count, posted time and
+      // reason from an earlier cycle are cleared. The same session completing again (the test
+      // activity's "repost" of a failed post) is the same cycle, so its count carries on.
+      const sameAttempt = owes(existing) && existing.posting?.lastSessionId === session.sessionId;
+      if (!sameAttempt) Object.assign(updates, { gradePostAttempts: 0, gradePostedAt: null, gradeLastReason: null });
+    } else if (owes(existing)) {
+      // This attempt posts nothing, but an earlier pass is still owed (its post failed): keep
+      // owing it, with its own score and posting fields (pre-launch row 33). Records written
+      // before gradeScore existed owe their lastResult score.
+      updates.gradeScore = existing.gradeScore ?? existing.lastResult?.score;
+    } else {
+      // Nothing to post. A completed-but-not-passed attempt with a grade line posts nothing by
+      // policy — record WHY so the admin view doesn't read it as a failed post. 'none' is
+      // terminal, so the posting fields are emptied at once.
+      updates.gradeState = 'none';
+      updates.posting = scrubPosting();
+      if (session.agsEndpoint) updates.gradeLastReason = 'not_passed';
+    }
     if (session.attemptNumber) updates.attemptCount = session.attemptNumber;
     if (!existing) { updates.createdAt = now(); updates.gradePostAttempts = 0; }
 
@@ -264,7 +285,8 @@ export async function retryGradePost(record: any): Promise<{ posted: boolean; re
     agsEndpoint: record.posting?.lineItemUrl,
     ltiSub:      record.posting?.ltiSub,
   };
-  const score = record.lastResult?.score ?? 0;
+  // The owed score; records written before gradeScore existed owe their lastResult score.
+  const score = record.gradeScore ?? record.lastResult?.score ?? 0;
 
   try {
     await postGradeToCanvas(pseudoSession, score);

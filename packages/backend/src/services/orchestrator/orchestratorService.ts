@@ -521,7 +521,10 @@ export async function finishSession(
     issuingBadge ? issueBadge(session) : Promise.resolve(),
   ]);
   const gradeError = grade.status === 'rejected' ? describeGradeFailure(grade.reason) : undefined;
-  await recordGradeOutcome(session, gradeError);
+  // Only an attempt that started a grade cycle has an outcome to record. An attempt that posts
+  // nothing must not touch the record's grade state: it may still owe an earlier pass, which
+  // would otherwise be marked posted (pre-launch row 33).
+  if (willPost && session.agsEndpoint) await recordGradeOutcome(session, gradeError);
 
   // A test session whose post failed stays, so the post can be repeated.
   if (gradeError && opts.keepOnGradeFailure) return { score, gradePosted: false, gradeError };
