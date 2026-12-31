@@ -9,7 +9,7 @@
  * they must relaunch from Canvas. (Future: encode resume token in URL hash.)
  */
 import { create } from 'zustand';
-import { Evaluation, CheckinResponse, Recipe } from '@cap/shared';
+import { Evaluation, CheckinResponse, Recipe, CheckpointState } from '@cap/shared';
 
 export interface ChatTurn { role: string; content: string; hidden?: boolean; grace?: boolean }
 
@@ -28,6 +28,8 @@ interface SessionState {
   instructorPreview: boolean;  // ?instructor=1 — rubric detail shown, clearly labeled
   instructionDone: Record<string, string[]>;  // blockId → ticked instruction/item ids
   persona:         string | null;   // dev launchpad persona — which "Canvas" slot holds our key
+  checkpoints:     Record<string, CheckpointState>;  // blockId → right yet, and attempts (never the answer)
+  webguiUrl:       string | null;   // the SAP WebGUI to frame (server config); null when not set up
 
   setSession:      (data: { token: string; sessionId: string; moduleId: string; currentPhase: number; instructorPreview?: boolean; persona?: string }) => void;
   setPhase:        (phase: number) => void;
@@ -38,6 +40,9 @@ interface SessionState {
   setCheckinResponses: (responses: CheckinResponse[]) => void;
   setTranscript:   (turns: ChatTurn[]) => void;
   setInstructionDone: (done: Record<string, string[]>) => void;
+  setCheckpoints:  (c: Record<string, CheckpointState>) => void;
+  setCheckpoint:   (blockId: string, state: CheckpointState) => void;
+  setWebguiUrl:    (url: string | null) => void;
   toggleInstructionItem: (blockId: string, itemId: string) => void;
   appendTurn:      (role: string, content: string, hidden?: boolean) => void;
   markLastUserGrace: () => void;   // agent flagged the last user turn as a clarification — doesn't burn budget
@@ -60,6 +65,8 @@ const initial = {
   instructorPreview: false,
   instructionDone:  {} as Record<string, string[]>,
   persona:          null,
+  checkpoints:      {} as Record<string, CheckpointState>,
+  webguiUrl:        null as string | null,
 };
 
 export const useSessionStore = create<SessionState>((set) => ({
@@ -77,6 +84,9 @@ export const useSessionStore = create<SessionState>((set) => ({
   setCheckinResponses: (checkinResponses) => set({ checkinResponses }),
   setTranscript:   (transcript) => set({ transcript }),
   setInstructionDone: (instructionDone) => set({ instructionDone }),
+  setCheckpoints:  (checkpoints) => set({ checkpoints }),
+  setCheckpoint:   (blockId, state) => set(s => ({ checkpoints: { ...s.checkpoints, [blockId]: state } })),
+  setWebguiUrl:    (webguiUrl) => set({ webguiUrl }),
   toggleInstructionItem: (blockId, itemId) => set(s => {
     const cur = new Set(s.instructionDone[blockId] ?? []);
     cur.has(itemId) ? cur.delete(itemId) : cur.add(itemId);

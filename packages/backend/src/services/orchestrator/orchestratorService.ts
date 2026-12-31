@@ -42,7 +42,9 @@ import { logger }             from '../eventLogger';
 import {
   getOrCreateSimInstance, resolveActivity, toRecipeParameters, verifySimActivity,
 } from '../sim/simService';
-import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID, type GradeFailure } from '@cap/shared';
+import { EVENTS, PHASES, TEST_LIFECYCLE_MODULE_ID, checkpointBlocks, usesWebgui, type GradeFailure } from '@cap/shared';
+import { checkpointVerification } from '../activity/checkpoints';
+import { webguiUrl } from '../../config/webgui';
 import { completionDb }       from '../../db/completionDb';
 import { describeGradeFailure } from '../grade/gradeDiagnostics';
 import { serverMode } from '../../config/capMode';
@@ -157,6 +159,10 @@ export async function createSession(ltiContext: {
   // param row (§4, B4 — keep this branch small; LTI work shares the file).
   const sessionId  = uuidv4();
   const tempUserId = generateTempUserId();
+  // The active recipe of the activity's module. Loaded before the SAP account: a real-SAP
+  // activity without per-student parameters takes no pool account (the student signs in
+  // to the WebGUI with their own SAP user; docs/decisions/2027-01-sap-webgui-activities.md).
+  const recipe = await recipeDb.getActiveRecipe(recipeModuleId);
   // The test module takes no SAP account and has no parameters: it is a placeholder.
   const { kind: activityKind, definition } = isTestModule
     ? { kind: 'test' as const, definition: undefined }
@@ -172,6 +178,8 @@ export async function createSession(ltiContext: {
     const instance = await getOrCreateSimInstance(
       { learnerKey: ltiContext.canvasUuid, activityId: ltiContext.moduleId }, definition);
     parameters = toRecipeParameters(instance);
+  } else if (!recipe?.parameters?.length) {
+    parameters = {};
   } else {
     sapUsername = await acquireSapAccount(sessionId);
     parameters  = await paramDb.getParams(recipeModuleId, sapUsername);
@@ -179,9 +187,6 @@ export async function createSession(ltiContext: {
       logger.warn(EVENTS.PARAMS_MISSING, { moduleId: ltiContext.moduleId, sapUsername });
   }
   const started     = now();
-
-  // The active recipe of the activity's module.
-  const recipe = await recipeDb.getActiveRecipe(recipeModuleId);
 
   const session = {
     sessionId, tempUserId, moduleId: ltiContext.moduleId,
@@ -268,7 +273,8 @@ export async function getSession(req: Request, res: Response): Promise<void> {
     sapUsername: _sap, canvasUuid: _cu, ltiSub: _sub,
     agsEndpoint: _ags, lisResultSourcedId: _lis, returnUrl: _ret, ...safeSession
   } = session as any;
-  res.json(safeSession);
+  // The WebGUI's address is server config (SAP_WEBGUI_URL), never in a recipe or the repo.
+  res.json({ ...safeSession, webguiUrl: webguiUrl() });
 }
 
 /**
@@ -352,6 +358,26 @@ async function runSapVerification(session: any) {
     // account's documents. Either way pass/fail comes from `passed` —
     // allPresent alone would let a wrong net value slip through.
     const { kind, definition } = await resolveActivity(session.moduleId);
+
+    // A real-SAP activity checks the student's answers to its checkpoints until SAP can be
+    // queried (services/activity/checkpoints.ts). One with no checkpoints yet passes.
+    const recipe = kind === 'sim' ? null : await recipeDb.getActiveRecipe(sessionRecipeId(session));
+    if (recipe && (usesWebgui(recipe) || checkpointBlocks(recipe).length)) {
+      const result = checkpointVerification(recipe, session.checkpoints);
+      if (result.passed) {
+        await sessionDb.updateSession(sessionId, {
+          state: 'SAP_VERIFIED', phaseReached: PHASES.CHECKOUT,
+          sapVerifiedAt: now(), lastActivityAt: now(),
+        });
+        logger.info(EVENTS.SAP_VERIFICATION_PASS, { sessionId, via: 'checkpoints' });
+      } else {
+        await sessionDb.updateSession(sessionId, {
+          state: 'LEARNING', sapVerificationError: { items: result.items }, lastActivityAt: now(),
+        });
+        logger.warn(EVENTS.SAP_VERIFICATION_FAIL, { sessionId, missing: result.items.map(i => i.key), via: 'checkpoints' });
+      }
+      return;
+    }
 
     if (kind === 'sim') {
       if (!definition) throw new Error('SIM_NOT_CONFIGURED');
@@ -587,6 +613,9 @@ export async function createRetry(req: Request, res: Response): Promise<void> {
     const instance = await getOrCreateSimInstance(
       { learnerKey, activityId: moduleId }, definition);
     parameters = toRecipeParameters(instance);
+  } else if (!(await recipeDb.getActiveRecipe(recipeModuleId))?.parameters?.length) {
+    // A real-SAP activity without per-student parameters takes no pool account (as in createSession).
+    parameters = {};
   } else {
     sapUsername = await acquireSapAccount(newSessionId);
     parameters  = await paramDb.getParams(recipeModuleId, sapUsername);
@@ -604,9 +633,12 @@ export async function createRetry(req: Request, res: Response): Promise<void> {
     phaseReached:      toPhase,
     attemptNumber:     (parent?.attemptNumber ?? req.body.attemptNumber ?? 1) + 1,
     priorSessionId:    req.params.id,
-    ...(sapUsername ? { sapUsername } : {}),
+    // Never the parent's: that account was released above.
+    sapUsername,
     activityKind,
     parameters,
+    // Revisiting the activity answers its checkpoints again; a conversation retry keeps them.
+    checkpoints:       toPhase === PHASES.CHECKOUT ? parent?.checkpoints : undefined,
     completedBlockIds: toPhase === PHASES.CHECKOUT ? (parent?.completedBlockIds ?? []) : [],
     startedAt:         now(),
     lastActivityAt:    now(),

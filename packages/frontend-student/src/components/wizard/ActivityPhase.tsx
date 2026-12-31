@@ -10,12 +10,18 @@
  * On the final step, "I have completed the activity" → confirmation →
  * POST verify-sap → poll verify-status every 3s → advance on SAP_VERIFIED.
  *
+ * A real-SAP activity (a guided tool with tool 'sap_webgui') frames the SAP WebGUI once,
+ * beside every step, so the student stays signed in and on the same screen while moving
+ * between steps. A step with checkpoint questions opens the next step only once they are
+ * answered correctly (docs/decisions/2027-01-sap-webgui-activities.md).
+ *
  * TODO (Phase 2): gate enforcement per step, persisted completion state.
  */
 import { useEffect, useRef, useState } from 'react';
+import { checkpointBlocks, usesWebgui } from '@cap/shared';
 import { api } from '../../services/api';
 import { useSessionStore } from '../../store/sessionStore';
-import { BlockView, postProgress } from './blocks';
+import { BlockView, WebGuiFrame, postProgress } from './blocks';
 
 const POLL_INTERVAL_MS = 3_000;
 const POLL_TIMEOUT_MS  = 60_000; // client-side ceiling; SAP query itself times out server-side
@@ -26,6 +32,8 @@ export function ActivityPhase() {
   const activityStep = useSessionStore(s => s.activityStep);
   const setStep      = useSessionStore(s => s.setActivityStep);
   const setPhase     = useSessionStore(s => s.setPhase);
+  const checkpoints  = useSessionStore(s => s.checkpoints);
+  const webguiUrl    = useSessionStore(s => s.webguiUrl);
 
   const [confirming, setConfirming] = useState(false);
   const [verifying,  setVerifying]  = useState(false);
@@ -39,6 +47,10 @@ export function ActivityPhase() {
   const steps = recipe?.steps ?? [];
   const step  = steps[activityStep];
   const isLast = activityStep === steps.length - 1;
+  const webgui = usesWebgui(recipe);
+  // This step's checkpoints not yet answered correctly: they hold the student on this step.
+  const unanswered = step ? checkpointBlocks({ steps: [step] }).filter(b => !checkpoints[b.blockId]?.correct) : [];
+  const held = unanswered.length > 0;
 
   function goTo(i: number) {
     setStep(i);
@@ -105,7 +117,7 @@ export function ActivityPhase() {
     return <p className="muted">This module has no activity steps yet.</p>;
   }
 
-  return (
+  const content = (
     <div>
       <h2>{step.title}</h2>
       {step.description && <p className="muted" style={{ marginTop: 0 }}>{step.description}</p>}
@@ -141,22 +153,38 @@ export function ActivityPhase() {
         <p className="muted" role="status">Checking your work — this usually takes a few seconds…</p>
       )}
 
+      {held && !verifying && (
+        <p className="muted" style={{ marginBottom: 0 }}>
+          Answer the {unanswered.length === 1 ? 'checkpoint question' : 'checkpoint questions'} on this step to continue.
+        </p>
+      )}
+
       <div className="step-nav">
         <button className="secondary" disabled={activityStep === 0}
           onClick={() => goTo(activityStep - 1)}>
           ← Back
         </button>
         {!isLast && (
-          <button className="primary" onClick={() => goTo(activityStep + 1)}>
+          <button className="primary" disabled={held} onClick={() => goTo(activityStep + 1)}>
             Next: {steps[activityStep + 1].title} →
           </button>
         )}
         {isLast && !confirming && !verifying && (
-          <button className="primary" onClick={() => setConfirming(true)}>
+          <button className="primary" disabled={held} onClick={() => setConfirming(true)}>
             I have completed the activity
           </button>
         )}
       </div>
+    </div>
+  );
+
+  if (!webgui) return content;
+  // The frame sits outside the step's content, at the same place in the tree on every step,
+  // so React keeps the same iframe (and the student's SAP sign-in) when the step changes.
+  return (
+    <div className="webgui-layout">
+      <div>{content}</div>
+      <div className="webgui-pane"><WebGuiFrame url={webguiUrl} /></div>
     </div>
   );
 }

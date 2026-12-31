@@ -15,14 +15,15 @@ import { ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionStore } from '../../store/sessionStore';
 import { api } from '../../services/api';
-import { APP_VERSION } from '@cap/shared';
+import { APP_VERSION, usesWebgui } from '@cap/shared';
 
 const READING_PAGE_WIDTH = 860;    // check-in, reflection conversation, summary
 const WIDE_PAGE_WIDTH    = 1600;   // a step with a tool beside its instructions
 
 export function WizardShell({ currentPhase, children }: { currentPhase: number; children: ReactNode }) {
   const moduleTitle  = useSessionStore(s => s.recipe?.moduleTitle);
-  const steps        = useSessionStore(s => s.recipe?.steps) ?? [];
+  const recipe       = useSessionStore(s => s.recipe);
+  const steps        = recipe?.steps ?? [];
   const activityStep = useSessionStore(s => s.activityStep);
   const sessionId    = useSessionStore(s => s.sessionId);
   const dev          = useSessionStore(s => !!s.persona);   // started from the developer launchpad
@@ -46,7 +47,8 @@ export function WizardShell({ currentPhase, children }: { currentPhase: number; 
   // SAP screen needs about 700px on its own, and half of a narrow centered column is not
   // enough. The header and progress bar widen with it so their left edges line up.
   const step = currentPhase === 2 ? steps[activityStep] : undefined;
-  const wide = !!step?.blocks.some(b =>
+  // A real-SAP activity frames the WebGUI beside every step, so every step is wide.
+  const wide = currentPhase === 2 && usesWebgui(recipe) || !!step?.blocks.some(b =>
     b.type === 'guided_tool' && (b.layout === 'side_by_side' || b.tool === 'sap_sim'));
   const pageWidth = wide ? WIDE_PAGE_WIDTH : READING_PAGE_WIDTH;
 

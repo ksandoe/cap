@@ -7,21 +7,24 @@
  * offered on the Canvas setup page and the Assignments page, and only when ready:
  *   - a survey activity whose address passes the allowlist;
  *   - a module activity whose module is published and has valid check-in questions, and,
- *     on the simulator, a simulator assignment that exists.
+ *     on the simulator, a simulator assignment that exists, and, when it has checkpoints, an
+ *     answer key for every one (services/activity/checkpoints.ts).
  * A retired activity is never offered, but assignments mapped to it keep launching.
  */
-import { Recipe, TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
+import { Recipe, TEST_LIFECYCLE_MODULE_ID, checkpointBlocks } from '@cap/shared';
 import { moduleConfigDb, ModuleConfig, recipeIdOf } from '../../db/moduleConfigDb';
 import { recipeDb } from '../../db/recipeDb';
 import { SAP_MODE } from '../../config/env';
 import { surveyAddressProblem } from '../../config/surveyHosts';
 import { hasValidCheckin } from '../assessment/moduleReadiness';
+import { answerKeyDb, type AnswerKey } from '../../db/answerKeyDb';
+import { unansweredCheckpoints } from './checkpoints';
 // The engine's registry directly: services/sim/ is student-function code (appSplit.test.ts).
 import { getSimActivity } from '@cap/sim-engine';
 
 export type ActivityStatus =
   | 'ready' | 'retired'
-  | 'module_missing' | 'module_incomplete' | 'sim_unconfigured' | 'survey_unconfigured';
+  | 'module_missing' | 'module_incomplete' | 'sim_unconfigured' | 'survey_unconfigured' | 'answers_missing';
 
 export interface Activity {
   activityId:     string;
@@ -61,13 +64,16 @@ const kindOf = (cfg: ModuleConfig): 'sim' | 'live' | 'survey' =>
 
 const simExists = (id?: string) => !!id && !!getSimActivity(id);
 
-export function statusOf(cfg: ModuleConfig, recipe: Recipe | null | undefined): ActivityStatus {
+export function statusOf(
+  cfg: ModuleConfig, recipe: Recipe | null | undefined, answers?: Record<string, AnswerKey>,
+): ActivityStatus {
   if (cfg.retired) return 'retired';
   if (cfg.source === 'survey' || cfg.activityKind === 'survey')
     return surveyAddressProblem(cfg.surveyAddress) ? 'survey_unconfigured' : 'ready';
   if (!recipe) return 'module_missing';
   if (!hasValidCheckin(recipe)) return 'module_incomplete';
   if (kindOf(cfg) === 'sim' && !simExists(cfg.simAssignmentId)) return 'sim_unconfigured';
+  if (unansweredCheckpoints(recipe, answers).length) return 'answers_missing';
   return 'ready';
 }
 
@@ -85,6 +91,9 @@ export async function loadActivities(): Promise<{ activities: Activity[]; legacy
     if (!cfg.source) continue;
     const survey = cfg.source === 'survey';
     const recipe = await recipeOf(recipeIdOf(cfg, cfg.moduleId));
+    // Only whether each checkpoint has a key is used here; the keys go no further.
+    const answers = !survey && recipe && checkpointBlocks(recipe).length
+      ? (await answerKeyDb.get(recipeIdOf(cfg, cfg.moduleId)))?.answers : undefined;
     activities.push({
       activityId:  cfg.moduleId,
       source:      cfg.source,
@@ -98,7 +107,7 @@ export async function loadActivities(): Promise<{ activities: Activity[]; legacy
       ...(survey ? { surveyHost: surveyHostOf(cfg.surveyAddress) } : {}),
       overallMin: cfg.overallMin, dimensionFloor: cfg.dimensionFloor,
       retired: !!cfg.retired,
-      status: statusOf(cfg, recipe),
+      status: statusOf(cfg, recipe, answers),
       ...(cfg.createdAt ? { createdAt: cfg.createdAt } : {}),
       ...(cfg.createdBy ? { createdBy: cfg.createdBy } : {}),
     });

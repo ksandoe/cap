@@ -7,14 +7,14 @@
  *   - list helpers (ListEditor, Move, move)
  *   - Quill toolbar configs + image upload/downscale helpers
  *   - block factories + the per-type BlockEditor (rich text, guided
- *     tool, knowledge check, checklist)
+ *     tool, knowledge check, checklist, checkpoint)
  *   - AiBadge — flags fields the generation dialog drafted
  */
 import ReactQuill from 'react-quill';
 import 'react-quill/dist/quill.snow.css';
 import type {
   ContentBlock, ModuleStep, GuidedToolBlock, GuidedInstruction,
-  KnowledgeCheckBlock, KnowledgeCheckQuestion, ChecklistBlock, RichTextBlock,
+  KnowledgeCheckBlock, KnowledgeCheckQuestion, ChecklistBlock, RichTextBlock, CheckpointBlock,
 } from '@cap/shared';
 
 // ── style shorthands ──────────────────────────────────────────────────────────
@@ -39,6 +39,7 @@ export function newBlock(type: ContentBlock['type']): ContentBlock {
         layout: 'side_by_side', instructions: [], isGate: true } as GuidedToolBlock;
     case 'knowledge_check': return { blockId, type, title: '', questions: [] } as KnowledgeCheckBlock;
     case 'checklist':       return { blockId, type, title: '', items: [] } as ChecklistBlock;
+    case 'checkpoint':      return { blockId: `cp-${uid()}`, type, title: '', prompt: '', answerType: 'number' } as CheckpointBlock;
   }
 }
 
@@ -52,6 +53,7 @@ export const BLOCK_LABELS: Record<ContentBlock['type'], string> = {
   guided_tool:     'Guided tool',
   knowledge_check: 'Knowledge check',
   checklist:       'Checklist',
+  checkpoint:      'Checkpoint (SAP answer)',
 };
 
 // ── AI-draft badge ────────────────────────────────────────────────────────────
@@ -258,6 +260,8 @@ export function BlockEditor({ block, onChange, onMove, onDel, first, last, image
         </>
       )}
 
+      {block.type === 'checkpoint' && <CheckpointEditor block={block} onChange={onChange} />}
+
     </div>
   );
 }
@@ -284,8 +288,15 @@ function GuidedToolEditor({ block, onChange, imageUpload }: {
           <option value="stacked">Instructions above app</option>
         </select>
       </div>
-      <input style={{ ...input, marginBottom: 10 }} placeholder="App URL (optional — framed in place when set)" value={block.url ?? ''}
-        onChange={e => onChange({ ...block, url: e.target.value })} />
+      {block.tool === 'sap_webgui' ? (
+        <div style={{ fontSize: 12, color: '#555', marginBottom: 10 }}>
+          Real SAP: the WebGUI is framed beside every step of the activity. Its address is server
+          configuration (SAP_WEBGUI_URL), so this block holds the instructions only.
+        </div>
+      ) : (
+        <input style={{ ...input, marginBottom: 10 }} placeholder="App URL (optional — framed in place when set)" value={block.url ?? ''}
+          onChange={e => onChange({ ...block, url: e.target.value })} />
+      )}
 
       <label style={lbl}>Instructions — use {'{key}'} for parameter values</label>
       <ListEditor items={block.instructions} addLabel="Add instruction"
@@ -330,6 +341,62 @@ function GuidedToolEditor({ block, onChange, imageUpload }: {
           onChange={e => onChange({ ...block, isGate: e.target.checked })} />
         Gate — student must complete this tool task before continuing
       </label>
+    </>
+  );
+}
+
+// ── checkpoint editor ─────────────────────────────────────────────────────────
+// The question only. The right answer is kept apart, on the server (cap-answer-keys), because a
+// module is sent to the student's browser and the AI conversation; it is keyed by the block ID.
+function CheckpointEditor({ block, onChange }: {
+  block: CheckpointBlock;
+  onChange: (b: CheckpointBlock) => void;
+}) {
+  const options = block.options ?? [];
+  const setOpt = (i: number, label: string) =>
+    onChange({ ...block, options: options.map((o, j) => j === i ? { ...o, label } : o) });
+  return (
+    <>
+      <input style={{ ...input, marginBottom: 8 }} placeholder="Title (optional, e.g. Net value of your sales order)" value={block.title ?? ''}
+        onChange={e => onChange({ ...block, title: e.target.value })} />
+      <textarea style={{ ...input, minHeight: 50, marginBottom: 8 }} placeholder="Question (required) — what the student finds in SAP and enters"
+        value={block.prompt} onChange={e => onChange({ ...block, prompt: e.target.value })} />
+      <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+        <select style={{ ...input, width: 200 }} value={block.answerType}
+          onChange={e => {
+            const answerType = e.target.value as CheckpointBlock['answerType'];
+            onChange({ ...block, answerType,
+              options: answerType === 'choice' ? (options.length ? options : [{ optionId: `o-${uid()}`, label: '' }, { optionId: `o-${uid()}`, label: '' }]) : undefined });
+          }}>
+          <option value="number">Number</option>
+          <option value="text">Text</option>
+          <option value="choice">Multiple choice</option>
+        </select>
+        {block.answerType === 'number' && (
+          <input style={{ ...input, width: 160 }} placeholder="Unit (optional, e.g. USD)" value={block.unit ?? ''}
+            onChange={e => onChange({ ...block, unit: e.target.value || undefined })} />
+        )}
+      </div>
+      {block.answerType === 'choice' && (
+        <ListEditor items={options} addLabel="Add option"
+          onAdd={() => onChange({ ...block, options: [...options, { optionId: `o-${uid()}`, label: '' }] })}
+          renderItem={(o, i) => (
+            <div key={o.optionId} style={{ display: 'flex', gap: 8, marginBottom: 6, alignItems: 'center' }}>
+              <input style={input} placeholder={`Option ${i + 1}`} value={o.label} onChange={e => setOpt(i, e.target.value)} />
+              <code style={{ fontSize: 11, color: '#888' }}>{o.optionId}</code>
+              <Move first={i === 0} last={i === options.length - 1}
+                onUp={() => onChange({ ...block, options: move(options, i, -1) })}
+                onDown={() => onChange({ ...block, options: move(options, i, 1) })}
+                onDel={() => onChange({ ...block, options: options.filter((_, j) => j !== i) })} />
+            </div>
+          )} />
+      )}
+      <div style={{ fontSize: 12, color: '#888' }}>
+        The right answer is not set here: it is kept on the server, out of the student's browser and the AI
+        conversation, under answer key ID <code>{block.blockId}</code>
+        {block.answerType === 'choice' ? ' (give the right option by its ID)' : ''}. Until it is set, the activity
+        shows "Answers missing" on the Activities page.
+      </div>
     </>
   );
 }

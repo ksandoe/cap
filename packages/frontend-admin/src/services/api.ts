@@ -131,7 +131,7 @@ export const adminApi = {
 };
 
 /** Activities (WP8 part B): what a Canvas assignment opens. */
-export type ActivityStatus = 'ready' | 'retired' | 'module_missing' | 'module_incomplete' | 'sim_unconfigured' | 'survey_unconfigured';
+export type ActivityStatus = 'ready' | 'retired' | 'module_missing' | 'module_incomplete' | 'sim_unconfigured' | 'survey_unconfigured' | 'answers_missing';
 export interface ActivityRow {
   activityId: string; source: 'module' | 'survey'; title: string; description: string;
   recipeModuleId?: string; moduleTitle?: string; moduleVersion?: number;

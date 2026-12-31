@@ -15,6 +15,7 @@ import { Recipe, CheckinResponse, RecipeDraft, TEST_LIFECYCLE_MODULE_ID } from '
 import { SIM_STATE_TTL_DAYS } from '../config/env';
 import { recordExpiry } from '../config/retention';
 import type { ModuleConfig } from './moduleConfigDb';
+import { SAP_PLACEHOLDER_RECIPES, SAP_PLACEHOLDER_ANSWER_KEYS } from './seeds/sapPlaceholders';
 
 // In Lambda the deployment dir is read-only — use /tmp (per-container,
 // still ephemeral; acceptable for demo use per USE_LOCAL_DB semantics).
@@ -651,6 +652,23 @@ function seedLifecycleTestRecipe(): void {
   } as Recipe);
 }
 
+// The five real-SAP activities as placeholders (db/seeds/sapPlaceholders.ts): their recipes,
+// activity rows (live kind, made on the Activities page) and placeholder answer keys.
+function seedSapPlaceholders(): void {
+  const recipes = table('cap-recipes'), configs = table('cap-module-config'), keys = table('cap-answer-keys');
+  const now = new Date().toISOString();
+  for (const r of SAP_PLACEHOLDER_RECIPES) {
+    if (!recipes.some(x => x.moduleId === r.moduleId))
+      recipes.push({ ...r, recipeId: uuidv4(), version: 1, isActive: true, createdAt: now, updatedAt: now } as Recipe);
+    if (!configs.some(c => c.moduleId === r.moduleId)) configs.push({
+      moduleId: r.moduleId, overallMin: 60, dimensionFloor: 40, activityKind: 'live',
+      source: 'module', title: r.moduleTitle, createdAt: now, createdBy: 'seed',
+    });
+  }
+  for (const k of SAP_PLACEHOLDER_ANSWER_KEYS)
+    if (!keys.some(x => x.moduleId === k.moduleId)) keys.push({ ...k, updatedAt: now });
+}
+
 export function seedLocalStore(): void {
   seedSapPool();
   seedParams();
@@ -658,6 +676,7 @@ export function seedLocalStore(): void {
   seedSimRecipe();
   seedSimModuleConfig();
   seedLifecycleTestRecipe();
+  seedSapPlaceholders();
   seedAdminUsers();
   save();
 }
@@ -779,6 +798,7 @@ export function demoSeedData() {
     sapPool:       [...table('cap-sap-pool')],
     params:        [...table('cap-params')],
     moduleConfigs: [...table('cap-module-config')],
+    answerKeys:    [...table('cap-answer-keys')],
   };
 }
 
@@ -871,6 +891,22 @@ export const localAssetDb = {
   async put(a: Record<string, any>) { table('cap-assets').push(a); save(); },
   async get(assetId: string) {
     return table('cap-assets').find((a: any) => a.assetId === assetId) ?? null;
+  },
+};
+
+// ── answerKeyDb ──────────────────────────────────────────────────────────────
+// Same contract as db/answerKeyDb.ts. Never returned to a student.
+
+export const localAnswerKeyDb = {
+  async get(moduleId: string) {
+    const row = table('cap-answer-keys').find(r => r.moduleId === moduleId);
+    return row ? JSON.parse(JSON.stringify(row)) : null;
+  },
+  async put(rec: Record<string, any>) {
+    const t = table('cap-answer-keys');
+    const i = t.findIndex(r => r.moduleId === rec.moduleId);
+    if (i >= 0) t[i] = rec; else t.push(rec);
+    save();
   },
 };
 
