@@ -1,8 +1,10 @@
 # Readiness test protocol (Aliyah)
 
-**For:** Aliyah, who runs it. Kent is the instructor and David the second student. **Written:** 2026-12-28, revised 2026-12-31 (Claude, for Kent). **Run on:** the dev Canvas and the dev CAP functions, 2027-01-02 to 01-05.
+**For:** Aliyah, who runs it. Kent is the instructor, and the second student (Canvas's Test Student). **Written:** 2026-12-28, revised 2026-12-31 (Claude, for Kent). **Run on:** the dev Canvas and the dev CAP functions, 2027-01-02 to 01-05.
 
 **What this is for.** Mir's team will decide whether CAP may go into production Canvas. This protocol produces evidence that CAP works as a student and an instructor will use it in Canvas: a written, step-by-step record of every test, run against one fixed version. Aliyah knows the system as one of its developers, so the rules below keep the run to what a student or instructor would see. It covers the student app only: no staff app, consent survey or accessibility tests (`README.md`). Write down what you see, not what you expect to see. A failed test, written up clearly, is useful evidence too.
+
+**It runs on its own.** Nothing here waits on David's security review, and David takes no part in it: you work only with Kent. Send questions and results to Kent.
 
 ## 1. Before you start
 
@@ -12,8 +14,7 @@
 |---|---|
 | Kent | Teacher: does every step marked **Instructor** |
 | Aliyah | Student (main tester) |
-| David | Student (second student) |
-| Canvas Test Student ("Student View") | Student |
+| Canvas Test Student ("Student View") | Student: the second student, run by Kent |
 
 **Assignments Kent creates before the run** (Submission Type: External Tool, CAP), all unpublished until the run starts:
 
@@ -22,6 +23,16 @@
 | **A-module** | Mapped to the Sales Process activity (a published module with check-in questions) |
 | **A-new** | Left unmapped, for the setup tests |
 | **A-new-2** | Left unmapped, for the "one assignment per activity" test |
+
+**The activities are placeholders for SAP.** The SAP activities run real SAP in a frame beside the steps, but SAP isn't connected to CAP yet. The frame on the right is **blank, and that is expected**. It isn't part of this test, so don't use "Open SAP in a new tab". Each activity asks for a value you would normally read in SAP; type the placeholder answer below. A wrong answer says "Not quite" and lets you try again, which is fine to try once.
+
+| Activity | Question | Answer to type |
+|---|---|---|
+| Sales Process (A-module) | Net value of your sales order | **1000** |
+| Shipping Process | Total weight of your delivery | **100** |
+| Billing Process | Net value of your billing document | **1000** |
+| SAP Navigation (three questions) | Top-level folder with the sales transactions; screen title VA03 opens; code that displays a sales order | **Logistics**; **Display Sales Order: Initial Screen**; **VA03** |
+| Integrated Fulfillment | No question yet | (none: press "I have completed the activity") |
 
 **Browsers.** Chrome or Edge on Windows for the main run. Firefox, and Safari on a Mac, for §6. Use a fresh private window for each account, so sign-ins don't mix.
 
@@ -41,13 +52,13 @@ Make your own copy of this file on your computer (name it `run-YYYY-MM-DD`) and 
 - **Blocked**: couldn't be run (say why).
 - **N/A**: doesn't apply (say why).
 
-Evidence: a screenshot for every **Fail**, and for each test marked 📷. Keep screenshots with your copy, with the test ID in the name (`4.6-gradebook.png`). **Crop or blur** anything that shows a Canvas address, an ID, a token or a code. Names of the three of us are fine. Test Student is fine.
+Evidence: a screenshot for every **Fail**, and for each test marked 📷. Keep screenshots with your copy, with the test ID in the name (`4.6-gradebook.png`). **Crop or blur** anything that shows a Canvas address, an ID, a token or a code. Your name and Kent's are fine. Test Student is fine.
 
 **G** = gating: it must pass, or the failure must be explained to Mir. **I** = informational: we report it either way.
 
 ## 3. Setting up assignments (production rules)
 
-Aliyah and David are students, and under production rules only instructors may map, so Kent does the Instructor steps. Run §3 together, in this order: Kent 3.1 and 3.2 (map **A-new**), Aliyah 3.3 (**A-new-2** as a student), Kent 3.4 (try to map **A-new-2**). 3.5 can be done any time.
+Aliyah is a student, and under production rules only instructors may map, so Kent does the Instructor steps. Run §3 together, in this order: Kent 3.1 and 3.2 (map **A-new**), Aliyah 3.3 (**A-new-2** as a student), Kent 3.4 (try to map **A-new-2**). 3.5 can be done any time.
 
 | ID | G/I | Who | Steps | Expected | Result |
 |---|---|---|---|---|---|
@@ -64,8 +75,8 @@ Aliyah and David are students, and under production rules only instructors may m
 | 4.1 📷 | G | Aliyah | Open **A-module** in Canvas. | The Canvas frame shows the activity title, "Not started", and a button that opens a new tab. | |
 | 4.2 | G | Aliyah | Press the button. | The activity opens in a new tab, signed in, with no second login. | |
 | 4.3 | G | Aliyah | Answer the check-in questions and start the activity. Close the tab halfway. Reopen A-module from Canvas. | The frame shows "In progress"; the button returns you to where you stopped. | |
-| 4.4 | G | David | Do 4.1 and 4.2 as a second student at the same time. | David starts at the beginning and sees nothing of Aliyah's work. | |
-| 4.5 📷 | G | Aliyah | Finish the activity (conversation to the end). Go back to the Canvas tab. | Within a few seconds the frame shows "Completed", without reloading. | |
+| 4.4 | G | Kent (Test Student) | While Aliyah's attempt is in progress, Kent opens Student View and does 4.1 and 4.2 as Test Student. | Test Student starts at the beginning and sees nothing of Aliyah's work. | |
+| 4.5 📷 | G | Aliyah | Finish the activity: the net value question (1000, above), then the conversation to the end. Go back to the Canvas tab. | Within a few seconds the frame shows "Completed", without reloading. | |
 | 4.6 📷 | G | Kent | Open the Canvas gradebook. | Aliyah has the expected score for A-module (a real student enrolment, not Test Student). | |
 | 4.7 | G | Aliyah | Reopen A-module. | The frame shows "Completed". Retakes are allowed (Kent, 2026-12-30): record whether a retake is offered, and what it does. | |
 | 4.8 | G | Kent | If a retake is allowed, Aliyah completes it again. Check the gradebook. | One score for A-module, overwritten, not a second entry. | |
@@ -76,12 +87,12 @@ Aliyah and David are students, and under production rules only instructors may m
 | ID | G/I | Who | Steps | Expected | Result |
 |---|---|---|---|---|---|
 | 5.1 | G | Aliyah | Copy the address of the activity tab (4.2). Paste it into a different browser that is not signed in to Canvas. | "This link has expired or was already used. Please open the activity from Canvas again." The address carries a one-time code that has already been used, never the session token. | |
-| 5.2 | G | Aliyah | Open CAP's student address directly, not from Canvas. | No activity opens. Record exactly what the page says; a clear "open this from Canvas" message is better than a blank page or a technical error. | |
+| 5.2 | I | Aliyah | Open CAP's student address directly, not from Canvas. | **On dev, a simulated Canvas course with test students appears.** That is the developer test harness, on in dev by design (pre-launch row 52). Record that you saw it, and don't use it. The production check is 7.5. | |
 | 5.3 | G | Aliyah | Open the local test page `docs/readiness/frame-test.html` in a browser, straight from your computer, and follow its steps. It tries to show CAP inside a page that isn't Canvas. | CAP does not appear inside that page. It still appears inside Canvas (4.1). | |
 
 ## 6. Browsers and devices
 
-Repeat 4.1, 4.2 and 4.5 in each browser, starting each time from an activity not yet completed: a retake from the summary page, a different student account (David or Test Student), or Start over in test mode. A second assignment can't be mapped to the same activity (3.4). Record one row per browser.
+Repeat 4.1, 4.2 and 4.5 in each browser, starting each time from an activity not yet completed: a retake from the summary page, or Start over in test mode. A second assignment can't be mapped to the same activity (3.4). Record one row per browser.
 
 | ID | G/I | Browser | Result | Notes |
 |---|---|---|---|---|
