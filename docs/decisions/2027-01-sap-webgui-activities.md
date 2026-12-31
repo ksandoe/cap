@@ -1,6 +1,6 @@
 # Decision: the SAP activities run in the real SAP WebGUI, framed in CAP, checked by checkpoint questions
 
-**Date:** 2026-12-31. Written by Claude for Kent. **Status: decided** (Kent, 2026-12-31). The first part is built: the frame, the checkpoints and five placeholder activities.
+**Date:** 2026-12-31. Written by Claude for Kent. **Status: decided** (Kent, 2026-12-31). The first part is built and deployed to dev (PR 134; student v27, admin v10, 2026-12-31): the frame, the checkpoints and five placeholder activities, seeded with placeholder answers.
 **Replaces, for the pilot:** the simulator activities (`2026-12-instructor-activities.md` keeps working for them, but they are no longer offered; Kent retires them on the Activities page).
 **Related:** `2026-12-sap-sso-plan-b.md` (signing in), `docs/ucc-framing-request.md` (framing), `docs/pre-launch-review-list.md` row 51.
 
