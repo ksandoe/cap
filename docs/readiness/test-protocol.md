@@ -101,6 +101,7 @@ Run in the sandbox course on production Canvas that Mir provides, after Kent has
 | 7.2 | Aliyah, as a student, opens an unmapped assignment. | "Not set up yet" (production rules are on). | |
 | 7.3 | Aliyah completes the module assignment. | 4.1 to 4.6 pass; the grade arrives in the production gradebook. | |
 | 7.4 | Aliyah looks at the assignment's frame and the activity tab. | No test-mode banner, and no Start over button (production rules are on). | |
+| 7.5 | Aliyah opens the production CAP address by itself, not from Canvas. | A short page saying activities open from the Canvas course. No simulated course, no test students, no list of modules (`security-review.md` 5.12). | |
 
 ## 8. When something fails
 

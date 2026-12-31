@@ -9,7 +9,8 @@
  * the student wizard exactly as a real LTI launch does.
  *
  * Available when the backend exposes /dev/* (local dev, or a demo build
- * with ENABLE_DEV_ROUTES=true).
+ * with ENABLE_DEV_ROUTES=true). Where it doesn't (production), the site's front page says
+ * to open CAP from Canvas instead (pre-launch review list row 52).
  */
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -33,6 +34,7 @@ export function DevLaunchPage() {
   const [persona,  setPersona]  = useState(PERSONAS[0].key);
   const [modules,  setModules]  = useState<Module[] | null>(null);
   const [loadErr,  setLoadErr]  = useState(false);
+  const [off,      setOff]      = useState(false);   // no launchpad on this server (production)
   const [instructorPreview, setInstructorPreview] = useState(false);
 
   // "Preview as a Canvas assignment": show the landing page inside a frame on this page,
@@ -65,8 +67,20 @@ export function DevLaunchPage() {
     fetch(`${API_BASE}/dev/modules`)
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(d => setModules(d.modules))
-      .catch(() => setLoadErr(true));
+      .catch(status => (status === 404 ? setOff(true) : setLoadErr(true)));
   }, []);
+
+  // A production server has no launchpad: students only ever arrive from Canvas.
+  if (off) {
+    return (
+      <div style={{ padding: 48, maxWidth: 640, margin: '0 auto', fontFamily: 'sans-serif' }}>
+        <h1 style={{ color: '#1D4E8C', fontSize: 24 }}>Conversational Assessment Platform</h1>
+        <p style={{ lineHeight: 1.6 }}>
+          Activities open from your Canvas course. Go to the assignment in Canvas and open it from there.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div style={{ padding: 48, maxWidth: 640, margin: '0 auto', fontFamily: 'sans-serif' }}>

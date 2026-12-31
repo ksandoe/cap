@@ -346,3 +346,20 @@ describe('separate bundles', () => {
     expect(student).toEqual([]);
   }, 60_000);
 });
+
+// The developer launchpad ("test harness": the simulated Canvas page with test students) starts
+// sessions without a Canvas launch. Dev turns it on with ENABLE_DEV_ROUTES=true; production must not
+// (pre-launch review list row 52, security review 5.12).
+describe('the developer launchpad', () => {
+  const launch = '/dev/launch?moduleId=demo-sales-process&persona=alex';
+
+  it('is absent from a production student function unless ENABLE_DEV_ROUTES=true', async () => {
+    expect(process.env.NODE_ENV).toBe('production');
+    expect(process.env.ENABLE_DEV_ROUTES).toBeUndefined();
+    for (const p of ['/dev/modules', launch]) {
+      const r = await fetch(studentBase + p, { redirect: 'manual' });
+      expect(r.status, p).toBe(404);
+    }
+  });
+
+});
