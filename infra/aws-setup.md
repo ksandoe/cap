@@ -110,7 +110,8 @@ aws lambda update-function-configuration --function-name cap-demo-api \
 There are two functions, each with its own zip (`docs/decisions/2026-12-admin-split.md`). Both use the handler `bundle.handler`.
 
 ```bash
-npm run package:lambda           # builds everything and stages the two folders below
+rm -rf packages/backend/dist packages/backend/student.zip packages/backend/admin.zip   # so a failed build leaves nothing to upload
+npm run package:lambda           # builds everything and stages the two folders below; stop here if it fails
 cd packages/backend/dist/pkg-student && zip -r ../../student.zip . && cd -
 cd packages/backend/dist/pkg-admin   && zip -r ../../admin.zip   . && cd -
 
@@ -122,6 +123,15 @@ aws lambda update-function-code --function-name cap-demo-api \
 aws lambda update-function-code --function-name <the admin function's name> \
   --zip-file fileb://packages/backend/admin.zip --publish --output none
 ```
+
+**Check the new versions are new code.** A failed build must never reach `update-function-code`: on 2026-12-30 an `npm ci` that failed (a OneDrive file lock in `node_modules`) still let a chained deploy upload the previous zips, publishing student v25 and admin v8 as copies of v24 and v7. Deleting the old zips first (above) makes that impossible. After deploying, compare code hashes; the new version's must differ from the one before it:
+
+```bash
+aws lambda list-versions-by-function --function-name cap-demo-api \
+  --query 'Versions[-2:].[Version,CodeSha256]' --output text
+```
+
+It needs `lambda:ListVersionsByFunction`. Keep the `--query`: the full output includes each version's environment variables.
 
 `pkg-student` holds `bundle.js` and `public/student` only. `pkg-admin` holds `bundle.js` and `public/admin` only. Use `--output none`: the deploy output includes the function's environment variables.
 
