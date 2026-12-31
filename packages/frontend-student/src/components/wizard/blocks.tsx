@@ -7,14 +7,14 @@
  * interaction (checkboxes, answering) while preserving stored state —
  * ticks and check state still render from the session store.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import DOMPurify from 'dompurify';
 import { SimWorkspace, createCapSimApi } from '@cap/sim-web';
-import { api, API_BASE } from '../../services/api';
+import { api, API_BASE, ApiError } from '../../services/api';
 import { useSessionStore } from '../../store/sessionStore';
 import type {
   ContentBlock, GuidedToolBlock, GuidedInstruction,
-  KnowledgeCheckBlock, KnowledgeCheckQuestion, ChecklistBlock,
+  KnowledgeCheckBlock, KnowledgeCheckQuestion, ChecklistBlock, CheckpointBlock,
 } from '@cap/shared';
 
 // ── Block dispatch ────────────────────────────────────────────────────────────
@@ -25,6 +25,7 @@ export function BlockView({ block, readOnly = false }: { block: ContentBlock; re
     case 'guided_tool':     return <GuidedTool b={block} readOnly={readOnly} />;
     case 'knowledge_check': return <KnowledgeCheck b={block} readOnly={readOnly} />;
     case 'checklist':       return <Checklist b={block} readOnly={readOnly} />;
+    case 'checkpoint':      return <Checkpoint b={block} readOnly={readOnly} />;
     default:                return null;
   }
 }
@@ -127,6 +128,23 @@ function GuidedTool({ b, readOnly }: { b: GuidedToolBlock; readOnly: boolean }) 
     </ol>
   );
 
+  // The real SAP WebGUI is framed once for the whole activity (ActivityPhase), so it keeps its
+  // sign-in and screen from step to step. Its block carries the instructions only.
+  if (b.tool === 'sap_webgui') {
+    return (
+      <div className="block guided">
+        <h3>{b.title}</h3>
+        {total > 1 && (
+          <div className="guided-progress" role="status" aria-label={`${done.size} of ${total} instructions done`}>
+            <div className="guided-progress-bar" style={{ width: `${pct}%` }} />
+            <span className="guided-progress-label">{done.size} of {total} done</span>
+          </div>
+        )}
+        {instructions}
+      </div>
+    );
+  }
+
   const frame = b.url ? (
     <iframe src={b.url} title={b.title} className="tool-frame" />
   ) : b.tool === 'sap_sim' && !readOnly ? (
@@ -210,6 +228,126 @@ function GuidedInstructionRow({ ins, done, readOnly, onToggle }: {
         </div>
       )}
     </li>
+  );
+}
+
+// ── Checkpoint ────────────────────────────────────────────────────────────────
+//
+// A question answered from what SAP shows (services/activity/checkpoints.ts on the server).
+// The server says right or wrong; the right answer never comes to the browser.
+
+function Checkpoint({ b, readOnly }: { b: CheckpointBlock; readOnly: boolean }) {
+  const sessionId     = useSessionStore(s => s.sessionId);
+  const state         = useSessionStore(s => s.checkpoints[b.blockId]);
+  const setCheckpoint = useSessionStore(s => s.setCheckpoint);
+  const [answer,  setAnswer]  = useState('');
+  const [busy,    setBusy]    = useState(false);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const correct = !!state?.correct;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!sessionId || busy || !answer.trim()) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const r = await api.session.checkpoint(sessionId, b.blockId, answer.trim());
+      setCheckpoint(b.blockId, { correct: r.correct, attempts: r.attempts });
+      if (!r.correct) setMessage({ text: 'Not quite. Check the SAP screen and try again.' });
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : undefined;
+      setMessage({ error: true, text:
+        code === 'CHECKPOINT_NOT_CONFIGURED' ? "This question isn't set up yet. Tell your instructor." :
+        code === 'CHECKPOINT_NOT_FOUND'      ? 'This question has changed. Reload the page.' :
+                                               'Your answer could not be checked. Try again in a moment.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const inputId = `cp-${b.blockId}`;
+  return (
+    <div className={`block checkpoint${correct ? ' done' : ''}`}>
+      <h3>{b.title ?? 'Checkpoint'}
+        <span className="tag">{correct ? 'correct' : 'required'}</span>
+      </h3>
+      <div id={`${inputId}-prompt`} style={{ marginBottom: 8 }}><InstructionText text={b.prompt} /></div>
+
+      {correct ? (
+        <p className="kc-correct" style={{ marginBottom: 0 }}>✓ Correct.</p>
+      ) : readOnly ? (
+        <p className="muted" style={{ marginBottom: 0 }}>Not answered yet.</p>
+      ) : (
+        <form onSubmit={submit}>
+          {b.answerType === 'choice' ? (
+            <fieldset aria-labelledby={`${inputId}-prompt`} style={{ border: 'none', padding: 0, margin: 0 }}>
+              {(b.options ?? []).map(o => (
+                <label key={o.optionId} className="option">
+                  <input type="radio" name={inputId} value={o.optionId}
+                    checked={answer === o.optionId} onChange={() => setAnswer(o.optionId)} />
+                  {o.label}
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <input id={inputId} aria-labelledby={`${inputId}-prompt`} type="text" value={answer} maxLength={200}
+                inputMode={b.answerType === 'number' ? 'decimal' : 'text'} autoComplete="off"
+                onChange={e => setAnswer(e.target.value)}
+                style={{ font: 'inherit', padding: '6px 10px', border: '1px solid #c5c5c2', borderRadius: 6, width: 220 }} />
+              {b.unit && <span className="muted">{b.unit}</span>}
+            </span>
+          )}
+          <div>
+            <button type="submit" className="primary" disabled={busy || !answer.trim()} style={{ marginTop: 10 }}>
+              {busy ? 'Checking…' : 'Check answer'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {!correct && message && (
+        <p className={message.error ? 'notice error' : 'kc-incorrect'} role="alert" style={{ marginBottom: 0 }}>
+          {message.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ── The SAP WebGUI frame ──────────────────────────────────────────────────────
+
+/** The real SAP WebGUI, framed once beside the whole activity (docs/decisions/2027-01-sap-webgui-activities.md). */
+export function WebGuiFrame({ url }: { url: string | null }) {
+  // Students are told to use Chrome for course tools; say so if this looks like another browser.
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  const chromium = /Chrome\/|CriOS\//.test(ua);
+  if (!url) {
+    return (
+      <div className="tool-frame tool-frame-placeholder" style={{ height: 'max(560px, calc(100vh - 260px))' }}>
+        <strong>SAP is not connected yet</strong>
+        <span className="muted" style={{ fontSize: 13 }}>
+          The SAP address hasn't been set up for this activity. Tell your instructor.
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="webgui">
+      <div className="webgui-bar">
+        <span>SAP</span>
+        <a className="tool-link" href={url} target="_blank" rel="noreferrer">Open SAP in a new tab ↗</a>
+      </div>
+      {!chromium && (
+        <p className="notice warning" style={{ margin: '0 0 8px' }}>
+          Use Google Chrome for this activity. SAP may not work in this browser.
+        </p>
+      )}
+      <iframe src={url} title="SAP" className="tool-frame webgui-frame" />
+      <p className="muted" style={{ fontSize: 13, margin: '6px 0 0' }}>
+        If SAP shows a blank page or won't let you sign in here, use "Open SAP in a new tab" and keep this page open.
+      </p>
+    </div>
   );
 }
 

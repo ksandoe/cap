@@ -19,6 +19,9 @@
  *                       indicator, and a configurable layout (SAP primary)
  *   - knowledge_check — formative questions w/ immediate feedback; unrecorded
  *   - checklist       — student self-confirms actions taken ("I have done X")
+ *   - checkpoint      — the student answers from what SAP shows (a value or a choice);
+ *                       the server checks it against an answer key kept OUT of the recipe
+ *                       (docs/decisions/2027-01-sap-webgui-activities.md)
  */
 import type { CheckinQuestion } from './session';
 
@@ -28,7 +31,8 @@ export type ContentBlockType =
   | 'rich_text'
   | 'guided_tool'
   | 'knowledge_check'
-  | 'checklist';
+  | 'checklist'
+  | 'checkpoint';
 
 export interface RichTextBlock {
   blockId: string;
@@ -61,7 +65,10 @@ export interface GuidedToolBlock {
   blockId:      string;
   type:         'guided_tool';
   title:        string;
-  tool:         string;                          // 'sap' or a generic tool name
+  // 'sap_webgui': the real SAP WebGUI, framed once for the whole activity (its address is
+  // server configuration, SAP_WEBGUI_URL, never part of a recipe); the block supplies the
+  // instructions only. 'sap_sim' is the built-in simulator; anything else a generic tool.
+  tool:         string;
   url?:         string;                          // launch/embed URL
   layout:       'stacked' | 'side_by_side';      // instructions above vs. beside the frame
   instructions: GuidedInstruction[];             // ordered — drives the progress indicator
@@ -98,11 +105,52 @@ export interface ChecklistBlock {
   items:   ChecklistItem[];
 }
 
+// ── Checkpoint ──────────────────────────────────────────────────────────────
+//
+// A question the student answers from what the SAP WebGUI shows: a value they read or
+// produce (a net value, a document number) or a choice. The correct answer is NOT here: it
+// lives in the server's answer-key store, keyed by module and blockId, so it never reaches
+// the browser or the AI conversation. The student must answer correctly to continue; every
+// attempt is logged (CHECKPOINT_ANSWERED).
+
+export interface CheckpointOption {
+  optionId: string;
+  label:    string;
+}
+
+export interface CheckpointBlock {
+  blockId:    string;              // stable: the answer key and the student's progress use it
+  type:       'checkpoint';
+  title?:     string;
+  prompt:     string;              // what to find or enter
+  answerType: 'number' | 'text' | 'choice';
+  options?:   CheckpointOption[];  // choice only
+  unit?:      string;              // shown beside a number field, e.g. 'USD'
+}
+
+/** What the student's session records for one checkpoint. Never the answer itself. */
+export interface CheckpointState {
+  correct:    boolean;
+  attempts:   number;
+  correctAt?: string;
+}
+
 export type ContentBlock =
   | RichTextBlock
   | GuidedToolBlock
   | KnowledgeCheckBlock
-  | ChecklistBlock;
+  | ChecklistBlock
+  | CheckpointBlock;
+
+/** Every checkpoint block in a recipe, in order. */
+export function checkpointBlocks(recipe: Pick<Recipe, 'steps'> | null | undefined): CheckpointBlock[] {
+  return (recipe?.steps ?? []).flatMap(s => (s.blocks ?? []).filter((b): b is CheckpointBlock => b.type === 'checkpoint'));
+}
+
+/** True when the activity runs in the real SAP WebGUI (one frame for the whole activity). */
+export function usesWebgui(recipe: Pick<Recipe, 'steps'> | null | undefined): boolean {
+  return (recipe?.steps ?? []).some(s => (s.blocks ?? []).some(b => b.type === 'guided_tool' && b.tool === 'sap_webgui'));
+}
 
 // ── Module steps ──────────────────────────────────────────────────────────────
 

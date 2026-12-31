@@ -61,6 +61,8 @@ export interface Session {
   // table (keyed on sapUsername). Safe to expose to the browser — they are
   // this student's own assignment values rendered into instruction text.
   parameters?:          Record<string, string>;
+  /** Checkpoint progress by blockId: right or not and how many tries. Never the answer. */
+  checkpoints?:         Record<string, import('./recipe').CheckpointState>;
 
   // Content block progress
   completedBlockIds:    string[];   // blockIds the student has completed

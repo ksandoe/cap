@@ -426,6 +426,10 @@ export function completeness(draft: RecipeDraft): { errs: string[] } {
         errs.push(`Activity steps: knowledge check in step ${s.stepNumber} has no questions.`);
       if (b.type === 'checklist' && !b.items.length)
         errs.push(`Activity steps: checklist in step ${s.stepNumber} has no items.`);
+      if (b.type === 'checkpoint' && !b.prompt.trim())
+        errs.push(`Activity steps: checkpoint in step ${s.stepNumber} needs a question.`);
+      if (b.type === 'checkpoint' && b.answerType === 'choice' && (b.options ?? []).filter(o => o.label.trim()).length < 2)
+        errs.push(`Activity steps: multiple-choice checkpoint in step ${s.stepNumber} needs at least two options.`);
     }
   }
   return { errs };

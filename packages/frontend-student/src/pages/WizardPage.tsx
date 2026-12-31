@@ -32,6 +32,8 @@ export function WizardPage() {
   const setCheckinResponses = useSessionStore(s => s.setCheckinResponses);
   const setActivityStep  = useSessionStore(s => s.setActivityStep);
   const setInstructionDone = useSessionStore(s => s.setInstructionDone);
+  const setCheckpoints = useSessionStore(s => s.setCheckpoints);
+  const setWebguiUrl   = useSessionStore(s => s.setWebguiUrl);
   const navigate     = useNavigate();
 
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +57,9 @@ export function WizardPage() {
         // Exact position within the activity — step screen + ticked items.
         if (typeof session.activityStep === 'number') setActivityStep(session.activityStep);
         if (session.instructionDone) setInstructionDone(session.instructionDone);
+        // Real-SAP activities: the checkpoints answered so far, and the WebGUI to frame.
+        setCheckpoints(session.checkpoints ?? {});
+        setWebguiUrl(session.webguiUrl ?? null);
         if (moduleId) {
           const recipe = await api.recipe.get(moduleId);
           setRecipe(recipe);

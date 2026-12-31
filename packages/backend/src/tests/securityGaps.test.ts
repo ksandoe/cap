@@ -155,6 +155,7 @@ describe('row 5: a session route serves only the token\'s own session', () => {
     const routes: [string, string, unknown?][] = [
       ['GET',  `/session/${idB}`],
       ['POST', `/session/${idB}/checkin`, { responses: [] }],
+      ['POST', `/session/${idB}/checkpoint`, { blockId: 'x', answer: '1' }],
       ['POST', `/session/${idB}/verify-sap`],
       ['GET',  `/session/${idB}/verify-status`],
       ['POST', `/session/${idB}/complete`, { evaluation: {}, transcript: [] }],

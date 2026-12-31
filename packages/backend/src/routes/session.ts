@@ -6,6 +6,7 @@
  * POST /session/launch-code       — A one-time code that signs a new tab in to this session (A3)
  * GET  /session/:id               — Get current session state
  * POST /session/:id/checkin       — Submit check-in responses
+ * POST /session/:id/checkpoint    — Answer a checkpoint question (real-SAP activities)
  * POST /session/:id/verify-sap    — Initiate SAP verification
  * GET  /session/:id/verify-status — Poll SAP verification result
  * POST /session/:id/complete      — Mark session complete (called by assessment service)
@@ -24,6 +25,7 @@ import {
   saveProgress, getLandingStatus,
 } from '../services/orchestrator/orchestratorService';
 import { startOver } from '../services/test/startOverService';
+import { submitCheckpoint } from '../services/activity/checkpoints';
 import { newLaunchCodeRoute } from '../services/identity/launchCode';
 import { logger } from '../services/eventLogger';
 import { EVENTS } from '@cap/shared';
@@ -48,6 +50,7 @@ sessionRouter.param('id', (req, res, next, id) => {
 });
 sessionRouter.get( '/:id',               getSession);
 sessionRouter.post('/:id/checkin',       submitCheckin);
+sessionRouter.post('/:id/checkpoint',    submitCheckpoint);
 sessionRouter.post('/:id/verify-sap',    initiateSapVerification);
 sessionRouter.get( '/:id/verify-status', getSapVerificationStatus);
 sessionRouter.post('/:id/complete',      completeSession);

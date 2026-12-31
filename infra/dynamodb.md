@@ -81,6 +81,13 @@
   (String), sort key `sk` (String), TTL attribute `ttl`, default
   on-demand billing. Backend env var `DYNAMODB_TABLE_SIM_STATE`.
 
+## cap-answer-keys (real-SAP checkpoints; pre-launch review list row 51)
+- **Purpose:** the right answers to the checkpoint questions in the SAP activities (`docs/decisions/2027-01-sap-webgui-activities.md`). Kept apart from the modules, which go to the student's browser and the AI conversation. Permanent, no TTL.
+- **PK:** `moduleId` (String), the module's ID.
+- **Attributes:** `answers` (a map from checkpoint block ID to `{type: 'number', value, tolerance?}`, `{type: 'text', accept: [...]}` or `{type: 'choice', optionId}`), `updatedAt`, `updatedBy`.
+- **Access patterns:** get by module (the checkpoint route; the Activities page, to see whether every checkpoint has an answer); put (the seed script, only where none exists; by hand for real answers).
+- **Console setup (Kent):** table `cap-answer-keys`, partition key `moduleId` (String), on-demand billing, no TTL. Backend env var `DYNAMODB_TABLE_ANSWER_KEYS` (default `cap-answer-keys`). Both functions read it.
+
 ## cap-launch-codes (pre-launch review list row 3)
 - **Purpose:** one-time codes that hand a launch's session to the student app instead of putting the session token in the address. Each works once and for `LAUNCH_CODE_TTL_SECONDS` (default 120).
 - **PK:** `codeHash` (String) = SHA-256 (hex) of the code. The code itself is never stored.

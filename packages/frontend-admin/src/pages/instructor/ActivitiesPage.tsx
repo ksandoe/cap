@@ -29,6 +29,7 @@ const STATUS: Record<ActivityStatus, { text: string; color: string }> = {
   module_incomplete:   { text: 'Module has no check-in questions',   color: '#a33' },
   sim_unconfigured:    { text: 'Simulator not set up',               color: '#a33' },
   survey_unconfigured: { text: 'Survey address not allowed',         color: '#a33' },
+  answers_missing:     { text: 'Answers missing for checkpoints',    color: '#a33' },
 };
 const KIND = { sim: 'Simulator', live: 'Live SAP', survey: 'Qualtrics survey' } as const;
 

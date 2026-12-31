@@ -9,13 +9,17 @@
  * Idempotent — PutCommand overwrites existing items.
  * Sessions are intentionally NOT seeded (they're runtime data).
  *
- * SEED_ONLY_MODULE=<moduleId> writes only that module's recipe + module-config
- * row — for adding or refreshing one module (e.g. sim-sales-process) without
- * touching other modules' rows. Shared infra (SAP pool, per-account params,
+ * SEED_ONLY_MODULE=<moduleId>[,<moduleId>…] writes only those modules' recipes, module-config
+ * rows and answer keys — for adding or refreshing modules (e.g. the five sap-* placeholders)
+ * without touching other modules' rows. Shared infra (SAP pool, per-account params,
  * image assets) is skipped in this mode; use a full run to seed those.
+ *
+ * Answer keys (cap-answer-keys) are written only where the module has none: the seeded ones are
+ * placeholders, and a rerun must never replace the real answers put there by hand.
  */
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { demoSeedData } from '../src/db/localStore';
 import { TEST_LIFECYCLE_MODULE_ID } from '@cap/shared';
 import fs   from 'fs';
@@ -29,6 +33,7 @@ const SAP_POOL = process.env.DYNAMODB_TABLE_SAP_POOL ?? 'cap-sap-pool';
 const PARAMS   = process.env.DYNAMODB_TABLE_PARAMS   ?? 'cap-params';
 const ASSETS   = process.env.DYNAMODB_TABLE_ASSETS   ?? 'cap-assets';
 const MODULE_CONFIG = process.env.DYNAMODB_TABLE_MODULE_CONFIG ?? 'cap-module-config';
+const ANSWER_KEYS   = process.env.DYNAMODB_TABLE_ANSWER_KEYS   ?? 'cap-answer-keys';
 
 // Demo screenshots extracted from the sales-process assignment PDF. The
 // filename (minus extension) is the assetId, so the seed recipe can
@@ -40,12 +45,12 @@ const IMAGE_TYPES: Record<string, string> = {
 };
 
 async function main() {
-  const only = process.env.SEED_ONLY_MODULE;
-  const { recipes, sapPool, params, moduleConfigs } = demoSeedData();
+  const only = process.env.SEED_ONLY_MODULE?.split(',').map(s => s.trim()).filter(Boolean);
+  const { recipes, sapPool, params, moduleConfigs, answerKeys } = demoSeedData();
 
   // The lifecycle test module is written only when asked for by name (docs/lifecycle-test-activity.md),
   // so a full seed never adds a stray module to the admin app.
-  const wanted = (moduleId: string) => (only ? moduleId === only : moduleId !== TEST_LIFECYCLE_MODULE_ID);
+  const wanted = (moduleId: string) => (only?.length ? only.includes(moduleId) : moduleId !== TEST_LIFECYCLE_MODULE_ID);
 
   for (const r of recipes) {
     if (!wanted(r.moduleId)) continue;
@@ -57,7 +62,18 @@ async function main() {
     await ddb.send(new PutCommand({ TableName: MODULE_CONFIG, Item: c }));
     console.log(`config  ${c.moduleId}`);
   }
-  if (only) { console.log(`seed complete (module-only: ${only})`); return; }
+  for (const k of answerKeys) {
+    if (!wanted(k.moduleId)) continue;
+    try {
+      await ddb.send(new PutCommand({ TableName: ANSWER_KEYS, Item: k,
+        ConditionExpression: 'attribute_not_exists(moduleId)' }));
+      console.log(`answers ${k.moduleId} (placeholders)`);
+    } catch (e) {
+      if (!(e instanceof ConditionalCheckFailedException)) throw e;
+      console.log(`answers ${k.moduleId} kept (already set)`);
+    }
+  }
+  if (only?.length) { console.log(`seed complete (module-only: ${only.join(', ')})`); return; }
   for (const a of sapPool) {
     await ddb.send(new PutCommand({ TableName: SAP_POOL, Item: a }));
     console.log(`sap acct ${a.sapUsername}`);

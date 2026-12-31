@@ -92,6 +92,9 @@ export const api = {
     /** A one-time code that signs a new tab in to this session (A3). */
     launchCode:       ()                     => request<{ code: string }>('POST', '/session/launch-code'),
     submitCheckin:    (id: string, responses: any) => request<any>('POST', `/session/${id}/checkin`, { responses }),
+    /** Answer a checkpoint question (real-SAP activities). Says whether it is right, never the answer. */
+    checkpoint:       (id: string, blockId: string, answer: string) =>
+                        request<{ correct: boolean; attempts: number }>('POST', `/session/${id}/checkpoint`, { blockId, answer }),
     verifySap:        (id: string)           => request<any>('POST', `/session/${id}/verify-sap`),
     verifyStatus:     (id: string)           => request<any>('GET',  `/session/${id}/verify-status`),
     complete:         (id: string, evaluation: any, transcript?: any[]) =>

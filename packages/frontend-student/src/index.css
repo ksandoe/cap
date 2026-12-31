@@ -194,6 +194,24 @@ kbd.param {
   .guided-layout.side { grid-template-columns: 1fr; }
   .guided-layout.side > .guided-instructions { position: static; max-height: none; overflow: visible; }
 }
+/* Real-SAP activities: the step's instructions on the left, one SAP frame on the right that
+   stays mounted (signed in, same screen) while the student moves between steps. */
+.webgui-layout {
+  display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: 24px; align-items: start;
+}
+.webgui-pane { position: sticky; top: 12px; }
+.webgui-bar {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 6px; font-size: 14px; font-weight: 600; color: #333;
+}
+.webgui-frame { height: max(560px, calc(100vh - 220px)); }
+.block.checkpoint { border-left: 3px solid #1D4E8C; padding-left: 14px; }
+.block.checkpoint.done { border-left-color: #2e7d32; }
+@media (max-width: 1000px) {
+  .webgui-layout { grid-template-columns: 1fr; }
+  .webgui-pane { position: static; }
+}
 .step-nav {
   display: flex; justify-content: space-between; align-items: center;
   margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e2e0;
