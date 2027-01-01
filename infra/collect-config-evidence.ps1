@@ -15,30 +15,45 @@
   names and, in the log sample, Canvas addresses: send it to the reviewer only. Never
   commit it (the repository is public) and never paste it into an AI tool.
 
-  Run it in your own PowerShell, signed in to the AWS CLI with read access to IAM,
-  Lambda, Secrets Manager, DynamoDB, CloudWatch Logs and CloudTrail.
+  Run it where only you see the output, with read access to IAM, Lambda, Secrets Manager,
+  DynamoDB, CloudWatch Logs and CloudTrail. Either:
+  - your own Windows PowerShell, signed in to the AWS CLI; or
+  - AWS CloudShell (the >_ icon in the console, region us-east-1), which has PowerShell and
+    the CLI signed in as you. Upload this file (Actions > Upload file), then:
+        pwsh
+        ./collect-config-evidence.ps1 -Function cap-demo-api -Version 27 -LogDay 2026-12-31
+        Compress-Archive ~/cap-evidence ~/cap-evidence.zip
+    Download /home/cloudshell-user/cap-evidence.zip (Actions > Download file), then delete
+    both from CloudShell, whose home folder persists:
+        Remove-Item -Recurse ~/cap-evidence, ~/cap-evidence.zip
 
 .EXAMPLE
   .\infra\collect-config-evidence.ps1 -Function cap-demo-api -Version 27 -LogDay 2026-12-31
 
 .EXAMPLE
-  .\infra\collect-config-evidence.ps1 -Function <production function> -Version <n> -LogDay <smoke-test day> -OutDir $HOME\cap-evidence-prod
+  .\infra\collect-config-evidence.ps1 -Function <production function> -Version <n> -LogDay <smoke-test day> -OutDir ~/cap-evidence-prod
 #>
 param(
   [Parameter(Mandatory = $true)] [string] $Function,
   [Parameter(Mandatory = $true)] [string] $Version,
   [Parameter(Mandatory = $true)] [string] $LogDay,          # YYYY-MM-DD, a day with launches (Pacific time)
-  [string] $OutDir = "$HOME\cap-evidence",
+  [string] $OutDir = (Join-Path $HOME 'cap-evidence'),
   [string] $Region = 'us-east-1'
 )
 
 $env:AWS_DEFAULT_REGION = $Region
 
-# The output must never land in the repository.
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$outFull  = [IO.Path]::GetFullPath($OutDir)
-if ($outFull.StartsWith($repoRoot, [StringComparison]::OrdinalIgnoreCase)) {
-  throw "OutDir is inside the repository ($repoRoot). Choose a folder outside it."
+# The output must never land in a git checkout (the repository is public).
+# Resolves ~ and relative paths the same way on Windows and Linux.
+$outFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+$dir = $outFull
+while ($dir) {
+  if (Test-Path -LiteralPath (Join-Path $dir '.git')) {
+    throw "OutDir is inside a git checkout ($dir). Choose a folder outside it."
+  }
+  $parent = Split-Path -Parent $dir
+  if (-not $parent -or $parent -eq $dir) { break }
+  $dir = $parent
 }
 New-Item -ItemType Directory -Force $outFull | Out-Null
 
@@ -99,7 +114,7 @@ for ($i = 0; $i -lt 10 -and $state -ne 'COMPLETE'; $i++) {
 }
 $b64 = aws iam get-credential-report --query Content --output text
 if ($LASTEXITCODE -eq 0 -and $b64) {
-  [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Csv |
+  ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) -split "`r?`n" | Where-Object { $_ }) | ConvertFrom-Csv |
     Select-Object user, password_enabled, mfa_active, access_key_1_active, access_key_1_last_used_date, access_key_2_active |
     Format-Table -AutoSize | Out-String -Width 200 | Write-Evidence '6-users.txt'
 } else {
@@ -114,7 +129,9 @@ foreach ($t in (aws cloudtrail describe-trails --query "trailList[].TrailARN" --
 $trail | Write-Evidence '6-cloudtrail.json'
 
 # 7. One day of the function's logs, and a scan for what must never be logged (security review 4.4).
-$pacific = [TimeZoneInfo]::FindSystemTimeZoneById('Pacific Standard Time')
+# The IANA name works on Linux (CloudShell); Windows PowerShell 5.1 knows only the Windows name.
+try   { $pacific = [TimeZoneInfo]::FindSystemTimeZoneById('America/Los_Angeles') }
+catch { $pacific = [TimeZoneInfo]::FindSystemTimeZoneById('Pacific Standard Time') }
 $local   = [DateTime]::ParseExact($LogDay, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
 $start   = [DateTimeOffset]::new($local, $pacific.GetUtcOffset($local))
 $logFile = "7-logs-$LogDay.json"
