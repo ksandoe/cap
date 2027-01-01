@@ -24,7 +24,7 @@ The result is one of three: **signed off**, **signed off with conditions** (list
    | People → AWS | Individual sign-ins; Secrets Manager split by audience | rows 22–24, 41; `infra/access.md`, `infra/secrets.md` |
 
 2. **Code reading**, for the security-relevant modules: `services/lti/launchVerification.ts`, `services/lti/activityBinding.ts` and `setupPage.ts`, `services/grade/gradeService.ts`, `services/identity/launchCode.ts`, `routes/session.ts`, `config/framing.ts`, `services/lti/testMode.ts`, and the logging in each.
-3. **Configuration evidence**, collected by Kent or Devin as **screenshots or text with values removed**: the student function's Lambda environment variable **names** (never values), its IAM role policy, Secrets Manager access, the DynamoDB TTL settings, the CloudWatch log retention, and the AWS account's root MFA and CloudTrail.
+3. **Configuration evidence**, collected by Kent or Devin as **screenshots or text with values removed**: the student function's Lambda environment variable **names** (never values), its IAM role policy, Secrets Manager access, the DynamoDB TTL settings, the CloudWatch log retention, and the AWS account's root MFA and CloudTrail. Kent collects it with `infra/collect-config-evidence.ps1` (run in his own PowerShell; it reads names and settings, never a secret value, redacts the account ID, and adds a day of logs with a scan for tokens and keys) and sends the folder to David directly. The output never goes into the repository.
 4. **Checks from outside, if you want them.** You can run the access tests yourself from your own student account in the dev course (`test-protocol.md` 5.1 to 5.3; 5.2 shows the dev test harness, by design). Your review doesn't depend on Aliyah's run, and you don't need to coordinate with her. Kent can forward her results later if you ask.
 
 ## 3. Open items that gate the package
@@ -54,7 +54,7 @@ These are the gaps in the pre-launch list that Mir is most likely to ask about. 
 
 ## 5. Production configuration checklist (Kent, checked by David)
 
-Do this after Mir creates the production key and before the smoke test (`test-protocol.md` §7). It merges section 5 of the pre-launch list with what has been built since.
+Do this after Mir creates the production key and before the smoke test (`test-protocol.md` §7). It merges section 5 of the pre-launch list with what has been built since. For evidence, run `infra/collect-config-evidence.ps1` against the production function and version, with the smoke-test day as `-LogDay`.
 
 | # | Item | Done (Kent) | Checked (David) |
 |---|---|---|---|
