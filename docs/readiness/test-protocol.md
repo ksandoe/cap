@@ -67,7 +67,7 @@ In production, an instructor does these steps; in test mode you do them as a stu
 
 | ID | G/I | Who | Steps | Expected | Result |
 |---|---|---|---|---|---|
-| 3.1 📷 | G | Aliyah | Open **A-module**. | A setup page lists the ready activities, with their titles and descriptions: Sales Process, Shipping Process, Billing Process, SAP Navigation, Integrated Fulfillment, and the lifecycle test. | |
+| 3.1 📷 | G | Aliyah | Open **A-module**. | A setup page lists the ready activities by title: Sales Process, Shipping Process, Billing Process, SAP Navigation, Integrated Fulfillment, and the lifecycle test. | |
 | 3.2 | G | Aliyah | Choose **Sales Process** on A-module and save. Open A-module again. | It goes straight to the activity's status page ("Not started"); no setup page. | |
 | 3.3 📷 | G | Aliyah | Open **A-new** and choose **Sales Process** again. Then choose **Shipping Process** instead. | Sales Process is refused, or shown as already used by "A-module" in this course. Shipping Process is accepted. | |
 | 3.4 | I | Aliyah | Open **A-spare**, leave its setup page open for more than 30 minutes, then save. | "This setup page has expired"; reopening the assignment gives a fresh one. N/A if there's no A-spare. | |
