@@ -175,7 +175,7 @@ describe('creating activities', () => {
     [{ source: 'other' }, 'BAD_SOURCE'],
     [{ title: '' }, 'BAD_TITLE'],
     [{ title: 'x'.repeat(201) }, 'BAD_TITLE'],
-    [{ description: '' }, 'BAD_DESCRIPTION'],
+    [{ description: 'x'.repeat(2001) }, 'BAD_DESCRIPTION'],
     [{ overallMin: 101 }, 'BAD_THRESHOLD'],
     [{ dimensionFloor: 2.5 }, 'BAD_THRESHOLD'],
     [{ recipeModuleId: 'no-such-module' }, 'BAD_MODULE'],
@@ -184,6 +184,11 @@ describe('creating activities', () => {
     const r = await moduleActivity('Refused', change);
     expect(r.status).toBe(400);
     expect(r.body.error.code).toBe(code);
+  });
+
+  it('accepts an activity with no description (a note for staff, optional)', async () => {
+    const r = await moduleActivity('No notes', { description: '' });
+    expect(r.status).toBe(200);
   });
 
   it('refuses the simulator for a module with no simulator assignment', async () => {

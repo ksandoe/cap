@@ -39,7 +39,7 @@ That table already holds exactly the per-activity settings, and every service th
 | `moduleId` (key) | The **activity ID**. Existing rows keep their module ID as their activity ID. |
 | `source` | `module` or `survey`. Absent on a legacy row. |
 | `recipeModuleId` | For a `module` activity, the authored module it uses (always its latest published version, as today). Absent means the activity ID is the module ID (legacy). |
-| `title`, `description` | What students and instructors see. A legacy row falls back to the module's title and description. |
+| `title`, `description` | What students and instructors see. A legacy row falls back to the module's title and description. *Changed 2026-12-31 (`2026-12-canvas-owns-assignment-text.md`): the landing page shows neither, and the description is an optional note for staff.* |
 | `retired` | Hidden from the setup page and the Activities list's default view; assignments already mapped to it keep working. |
 | `createdAt`, `createdBy` | Who made it. |
 | `activityKind`, `simAssignmentId`, `surveyAddress`, `overallMin`, `dimensionFloor` | As today, now set per activity. |
