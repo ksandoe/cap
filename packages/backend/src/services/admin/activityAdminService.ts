@@ -40,6 +40,12 @@ function text(v: unknown, max: number): string | null {
   return s && s.length <= max ? s : null;
 }
 
+/** Optional text: empty is fine, too long is not (null). */
+function note(v: unknown, max: number): string | null {
+  const s = typeof v === 'string' ? v.trim() : '';
+  return s.length <= max ? s : null;
+}
+
 function threshold(v: unknown, dflt: number): number | null {
   if (v === undefined || v === null || v === '') return dflt;
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100 ? v : null;
@@ -100,12 +106,14 @@ export async function getActivityHandler(req: Request, res: Response): Promise<v
 export async function createActivityHandler(req: Request, res: Response): Promise<void> {
   const b = req.body ?? {};
   const title = text(b.title, 200);
-  const description = text(b.description, 2000);
+  // The description is a note for staff, and optional: students read the Canvas assignment's own
+  // description, so CAP no longer shows this one to them.
+  const description = note(b.description, 2000);
   const overallMin = threshold(b.overallMin, DEFAULT_THRESHOLDS.overallMin);
   const dimensionFloor = threshold(b.dimensionFloor, DEFAULT_THRESHOLDS.dimensionFloor);
   if (b.source !== 'module' && b.source !== 'survey') return bad(res, 400, 'BAD_SOURCE', 'Choose an authored module or a Qualtrics survey.');
   if (!title) return bad(res, 400, 'BAD_TITLE', 'Enter a title (at most 200 characters).');
-  if (!description) return bad(res, 400, 'BAD_DESCRIPTION', 'Enter a description (at most 2000 characters).');
+  if (description === null) return bad(res, 400, 'BAD_DESCRIPTION', 'Notes for staff: at most 2000 characters.');
   if (overallMin === null || dimensionFloor === null) return bad(res, 400, 'BAD_THRESHOLD', 'Thresholds are whole numbers from 0 to 100.');
 
   let fields: Partial<ModuleConfig>;
@@ -143,7 +151,7 @@ export async function updateActivityHandler(req: Request, res: Response): Promis
     if (t !== cfg.title) { next.title = t; changed.push('title'); }
   }
   if (b.description !== undefined) {
-    const d = text(b.description, 2000); if (!d) return bad(res, 400, 'BAD_DESCRIPTION', 'Enter a description (at most 2000 characters).');
+    const d = note(b.description, 2000); if (d === null) return bad(res, 400, 'BAD_DESCRIPTION', 'Notes for staff: at most 2000 characters.');
     if (d !== cfg.description) { next.description = d; changed.push('description'); }
   }
   for (const k of ['overallMin', 'dimensionFloor'] as const) {

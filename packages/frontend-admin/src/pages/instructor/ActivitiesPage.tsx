@@ -218,9 +218,9 @@ export function ActivitiesPage() {
             </>
           )}
 
-          <label style={lbl} htmlFor="act-title">Title (students see it)</label>
+          <label style={lbl} htmlFor="act-title">Title (on the setup page, and at the top of the activity for students)</label>
           <input id="act-title" style={field} value={form.title} onChange={set('title')} maxLength={200} />
-          <label style={lbl} htmlFor="act-desc">Description (students see it)</label>
+          <label style={lbl} htmlFor="act-desc">Notes for staff (optional; students don't see them. Put what students read in the Canvas assignment's description)</label>
           <textarea id="act-desc" style={{ ...field, minHeight: 70 }} value={form.description} onChange={set('description')} maxLength={2000} />
 
           {form.source === 'module' && (

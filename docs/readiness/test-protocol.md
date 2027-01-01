@@ -76,7 +76,7 @@ In production, an instructor does these steps; in test mode you do them as a stu
 
 | ID | G/I | Who | Steps | Expected | Result |
 |---|---|---|---|---|---|
-| 4.1 📷 | G | Aliyah | Open **A-module** in Canvas. | The Canvas frame shows the activity title, "Not started", and a button that opens a new tab. | |
+| 4.1 📷 | G | Aliyah | Open **A-module** in Canvas. | The Canvas frame shows "Not started" and a button that opens a new tab. | |
 | 4.2 | G | Aliyah | Press the button. | The activity opens in a new tab, signed in, with no second login. | |
 | 4.3 | G | Aliyah | Answer the check-in questions and start the activity. Close the tab halfway. Reopen A-module from Canvas. | The frame shows "In progress"; the button returns you to where you stopped. | |
 | 4.4 | G | Kent (Test Student) | Any time after 4.3, Kent opens Student View and does 4.1 and 4.2 as Test Student. Aliyah doesn't need to be there. | Test Student starts at the beginning and sees nothing of Aliyah's work. | |

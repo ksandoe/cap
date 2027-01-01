@@ -2,9 +2,12 @@
  * LandingPage.tsx — What a student sees when Canvas opens the activity inside its page.
  *
  * A Canvas assignment launches the tool in a frame on the assignment page, which is
- * too small to work in. This page lives in that frame: it says what the activity is,
- * where the student stands, and has a button that opens the activity in a new browser
- * tab with the whole window to use.
+ * too small to work in. This page lives in that frame: it says where the student stands and
+ * has a button that opens the activity in a new browser tab with the whole window to use.
+ *
+ * What the activity is belongs to Canvas: the assignment's own title and description sit right
+ * above this frame, so this page repeats neither. It keeps to what only CAP knows: how the
+ * activity opens, the student's progress, and whether the grade has reached Canvas.
  *
  * Loaded as a whole window instead (the course navigation link, or an assignment set
  * to open in a new window) there is nothing to land on, so the page passes straight
@@ -64,7 +67,6 @@ export function LandingPage() {
 function FramedLanding({ code, search, persona }: { code: string; search: string; persona: string | null }) {
   const setSession = useSessionStore(s => s.setSession);
   const [moduleId, setModuleId]       = useState<string | null>(null);
-  const [recipe, setRecipe]           = useState<{ moduleTitle?: string; moduleDescription?: string } | null>(null);
   const [status, setStatus]           = useState<Status | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [badToken, setBadToken]       = useState(false);
@@ -94,11 +96,6 @@ function FramedLanding({ code, search, persona }: { code: string; search: string
       .catch(() => { if (!cancelled) setBadCode(true); });
     return () => { cancelled = true; };
   }, [code]);
-
-  useEffect(() => {
-    if (!moduleId) return;
-    api.recipe.get(moduleId).then(setRecipe).catch(() => setRecipe({}));
-  }, [moduleId]);
 
   // Ask for the status now, every few seconds while the page is visible, and whenever
   // the student returns to this tab. The activity runs in another tab.
@@ -205,7 +202,6 @@ function FramedLanding({ code, search, persona }: { code: string; search: string
 
   if (restarted) return (
     <div ref={rootRef} style={{ padding: '24px 28px 28px', maxWidth: 680, margin: '0 auto', fontFamily: 'system-ui, sans-serif' }}>
-      <h2 style={{ marginTop: 0 }}>{recipe?.moduleTitle ?? 'Your activity'}</h2>
       <div role="status" className="notice">
         <strong>Started over.</strong> Open this assignment from Canvas again (or reload the Canvas page) to begin
         from the start. Canvas keeps the old grade until a new one is sent.
@@ -225,11 +221,6 @@ function FramedLanding({ code, search, persona }: { code: string; search: string
           {restartError && <div style={{ color: '#a33', marginTop: 6 }}>Could not start over: {restartError}</div>}
         </div>
       )}
-      <h2 style={{ marginTop: 0 }}>{recipe?.moduleTitle ?? 'Your activity'}</h2>
-      {recipe?.moduleDescription && (
-        <p style={{ color: '#444', lineHeight: 1.6 }}>{recipe.moduleDescription}</p>
-      )}
-
       {survey ? (
         <>
           {/* Qualtrics reports completion only when the last page's button is pressed
